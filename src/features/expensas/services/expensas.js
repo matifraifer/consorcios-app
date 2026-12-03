@@ -129,37 +129,20 @@ export async function setDepartamentoActivo(id, activo) {
   return data
 }
 
-export async function getDashboardDeuda(cliente_id) {
-  const { data: periodos, error: perErr } = await supabase
-    .from('periodos_expensas')
-    .select('id, mes, anio, consorcio_id, consorcios(id, nombre)')
-    .eq('cliente_id', cliente_id)
-    .eq('estado', 'cerrado')
-    .order('anio', { ascending: false })
-    .order('mes', { ascending: false })
-  if (perErr) throw perErr
-  if (!periodos.length) return { items: [], periodos: [] }
-
-  const periodoIds = periodos.map(p => p.id)
-
-  const { data: expensas, error: expErr } = await supabase
-    .from('expensas_departamento')
-    .select('id, periodo_id, departamento_id, monto_total, monto_pagado, pagado, departamentos(id, numeracion, inquilino, activo, propietarios(nombre, apellido))')
-    .in('periodo_id', periodoIds)
-    .eq('pagado', false)
-  if (expErr) throw expErr
-
-  const periodoMap = Object.fromEntries(periodos.map(p => [p.id, p]))
-
-  const items = expensas
-    .map(e => ({
-      ...e,
-      periodo: periodoMap[e.periodo_id],
-      saldo: Math.max(0, Number(e.monto_total ?? 0) - Number(e.monto_pagado ?? 0)),
-    }))
-    .filter(e => e.saldo > 0)
-
-  return { items, periodos }
+// Expensas impagas (períodos cerrados) de todos los consorcios del cliente, con
+// saldo e interés calculados en la base (RPC deuda_expensas_cliente, 0068).
+// La RPC devuelve un único jsonb: no queda sujeta al límite de 1000 filas de la API.
+export async function getDashboardDeuda() {
+  const { data, error } = await supabase.rpc('deuda_expensas_cliente')
+  if (error) throw error
+  return {
+    items: (data ?? []).map(i => ({
+      ...i,
+      saldo: Number(i.saldo),
+      interes: Number(i.interes),
+      monto_pagado: i.monto_pagado != null ? Number(i.monto_pagado) : null,
+    })),
+  }
 }
 
 // Total de unidades funcionales activas del cliente (todas las unidades de
@@ -183,55 +166,43 @@ export async function getTotalDepartamentosActivos(cliente_id) {
   return data.filter(d => d.activo !== false).length
 }
 
-export async function getExpensasPendientes(cliente_id) {
-  const { data: periodos, error: periodosError } = await supabase
-    .from('periodos_expensas')
-    .select('id')
-    .eq('cliente_id', cliente_id)
-    .eq('estado', 'cerrado')
-  if (periodosError) throw periodosError
-  if (!periodos.length) return []
-
-  const periodoIds = periodos.map(p => p.id)
-  const { data, error } = await supabase
-    .from('expensas_departamento')
-    .select('id, monto_total, departamentos(numeracion), periodos_expensas(mes, anio, consorcios(nombre))')
-    .in('periodo_id', periodoIds)
-    .eq('pagado', false)
+// Saldos de cada unidad del consorcio (activas e inactivas), calculados en la base
+// con la misma fórmula que el Portal del Vecino (RPC saldos_consorcio, 0068).
+// Una fila por unidad: no hay riesgo de cortar datos por el límite de filas.
+export async function getSaldosConsorcio(consorcio_id) {
+  const { data, error } = await supabase.rpc('saldos_consorcio', { p_consorcio_id: consorcio_id })
   if (error) throw error
-  return data
+  return (data ?? [])
+    .map(r => ({
+      departamento_id: r.departamento_id,
+      numeracion: r.numeracion,
+      propietario: r.propietario,
+      inquilino: r.inquilino,
+      activo: r.activo,
+      token_consulta: r.token_consulta,
+      email: r.email,
+      telefono: r.telefono,
+      saldoUltimo: Number(r.saldo_ultimo),
+      saldoMora: Number(r.saldo_mora),
+      interesMora: Number(r.interes_mora),
+      saldoTotal: Number(r.saldo_total),
+      ultimoPago: r.ultimo_pago != null ? Number(r.ultimo_pago) : null,
+    }))
+    .sort(compareNumeracion)
 }
 
-export async function getLiquidacionesConsorcio(consorcio_id) {
-  const [{ data: departamentos, error: depErr }, { data: periodos, error: perErr }] = await Promise.all([
-    supabase
-      .from('departamentos')
-      .select('id, numeracion, inquilino, token_consulta, propietario_nombre, propietario_apellido, activo')
-      .eq('id_consorcio', consorcio_id),
-    supabase
-      .from('periodos_expensas')
-      .select('id, mes, anio, fecha_vencimiento')
-      .eq('consorcio_id', consorcio_id)
-      .eq('estado', 'cerrado')
-      .order('anio', { ascending: false })
-      .order('mes', { ascending: false }),
-  ])
-  if (depErr) throw depErr
-  if (perErr) throw perErr
-  departamentos.sort(compareNumeracion)
-
-  const periodoIds = periodos.map(p => p.id)
-  let expensas = []
-  if (periodoIds.length > 0) {
-    const { data, error } = await supabase
-      .from('expensas_departamento')
-      .select('id, periodo_id, departamento_id, monto_total, monto_pagado, pagado')
-      .in('periodo_id', periodoIds)
-    if (error) throw error
-    expensas = data
-  }
-
-  return { departamentos, periodos, expensas }
+// Liquidaciones guardadas de UNA unidad en períodos cerrados (más reciente primero),
+// para el diálogo de pagos.
+export async function getExpensasCerradasDepartamento(departamento_id) {
+  const { data, error } = await supabase
+    .from('expensas_departamento')
+    .select('id, periodo_id, monto_total, monto_pagado, pagado, periodos_expensas!inner(id, mes, anio, estado)')
+    .eq('departamento_id', departamento_id)
+    .eq('periodos_expensas.estado', 'cerrado')
+  if (error) throw error
+  return (data ?? []).sort((a, b) =>
+    b.periodos_expensas.anio - a.periodos_expensas.anio || b.periodos_expensas.mes - a.periodos_expensas.mes
+  )
 }
 
 export async function getExpensasDepartamento(periodo_id) {
@@ -254,17 +225,15 @@ export async function registrarPago(id, { pagado, monto_pagado }) {
   return data
 }
 
-export async function saveExpensasDepartamento(periodo_id, items) {
-  const { error: deleteError } = await supabase
-    .from('expensas_departamento')
-    .delete()
-    .eq('periodo_id', Number(periodo_id))
-  if (deleteError) throw deleteError
-  if (items.length === 0) return []
-  const { data, error } = await supabase
-    .from('expensas_departamento')
-    .insert(items)
-    .select()
+// Calcula y guarda la liquidación del período en la base, en una sola transacción
+// (RPC guardar_liquidacion_periodo, 0070): reparte los gastos con la misma regla que
+// calcLiquidacion.js, redondea a centavos sin perder plata, actualiza las filas
+// existentes sin tocar pagado/monto_pagado y, con cerrar = true, cierra el período.
+// calcLiquidacion.js queda solo para la vista previa en pantalla.
+export async function guardarLiquidacionPeriodo(periodo_id, { cerrar = false } = {}) {
+  const { error } = await supabase.rpc('guardar_liquidacion_periodo', {
+    p_periodo_id: Number(periodo_id),
+    p_cerrar: cerrar,
+  })
   if (error) throw error
-  return data
 }

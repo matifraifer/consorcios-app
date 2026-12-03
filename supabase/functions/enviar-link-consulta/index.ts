@@ -52,34 +52,6 @@ function fmt(value: number) {
   return `$${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-const MS_POR_DIA = 1000 * 60 * 60 * 24
-
-// Mismo cálculo que src/utils/calcularSaldosMora.js, para un solo departamento
-// (duplicado acá porque las Edge Functions no comparten bundle con el frontend).
-function calcularSaldoTotal(periodos: any[], expensas: any[], departamentoId: number, tasaMora: number) {
-  const ultimoPeriodo = periodos[0] ?? null
-  const hoy = new Date()
-  let saldoTotal = 0
-
-  for (const periodo of periodos) {
-    const exp = expensas.find(e => e.periodo_id === periodo.id && e.departamento_id === departamentoId)
-    if (!exp || exp.pagado) continue
-
-    const saldo = Math.max(0, Number(exp.monto_total ?? 0) - Number(exp.monto_pagado ?? 0))
-    if (saldo <= 0) continue
-
-    saldoTotal += saldo
-
-    if (periodo.fecha_vencimiento) {
-      const diasAtraso = (hoy.getTime() - new Date(periodo.fecha_vencimiento).getTime()) / MS_POR_DIA
-      const mesesAtraso = Math.floor(diasAtraso / 30)
-      if (mesesAtraso > 0) saldoTotal += saldo * (Number(tasaMora || 0) / 100) * mesesAtraso
-    }
-  }
-
-  return saldoTotal
-}
-
 serve(async (req) => {
   const CORS = corsHeaders(req)
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
@@ -97,7 +69,7 @@ serve(async (req) => {
 
     const { data: depto, error: deptoError } = await supabase
       .from('departamentos')
-      .select('id, numeracion, email, token_consulta, id_consorcio, consorcios(nombre, tasa_mora, cliente_id)')
+      .select('id, numeracion, email, token_consulta, id_consorcio, consorcios(nombre, cliente_id)')
       .eq('id', departamento_id)
       .single()
 
@@ -116,27 +88,18 @@ serve(async (req) => {
       })
     }
 
-    const { data: periodos, error: periodosError } = await supabase
-      .from('periodos_expensas')
-      .select('id, mes, anio, fecha_vencimiento')
-      .eq('consorcio_id', depto.id_consorcio)
-      .eq('estado', 'cerrado')
-      .order('anio', { ascending: false })
-      .order('mes', { ascending: false })
-    if (periodosError) throw periodosError
-
-    const periodoIds = (periodos ?? []).map(p => p.id)
-    let expensas: any[] = []
-    if (periodoIds.length > 0) {
-      const { data, error } = await supabase
-        .from('expensas_departamento')
-        .select('periodo_id, departamento_id, monto_total, monto_pagado, pagado')
-        .in('periodo_id', periodoIds)
-      if (error) throw error
-      expensas = data ?? []
-    }
-
-    const saldoTotal = calcularSaldoTotal(periodos ?? [], expensas, depto.id, depto.consorcios?.tasa_mora)
+    // Saldo total (con mora) calculado en la base (_expensas_deuda_periodos,
+    // migraciones 0068/0069): el mismo número que ve el administrador en Liquidaciones.
+    // Antes traía las expensas de TODO el consorcio y podía quedar cortado por el
+    // límite de 1000 filas de la API; ahora solo las de esta unidad.
+    const { data: deuda, error: deudaError } = await supabase.rpc('_expensas_deuda_periodos', {
+      p_consorcio_ids: [depto.id_consorcio],
+      p_departamento_id: depto.id,
+    })
+    if (deudaError) throw deudaError
+    const saldoTotal = (deuda ?? []).reduce(
+      (s: number, p: any) => s + Number(p.saldo) + Number(p.interes), 0,
+    )
 
     const link = `${CONSULTA_BASE_URL}/${depto.token_consulta}`
     const consorcioNombre = depto.consorcios?.nombre ?? ''

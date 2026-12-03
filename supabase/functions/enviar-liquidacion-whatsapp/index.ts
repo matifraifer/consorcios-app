@@ -70,34 +70,6 @@ function fmtFecha(value: string) {
   return `${dia}/${mes}/${anio}`
 }
 
-const MS_POR_DIA = 1000 * 60 * 60 * 24
-
-// Mismo cálculo que src/utils/calcularSaldosMora.js, para un solo departamento
-// (duplicado acá porque las Edge Functions no comparten bundle con el frontend,
-// igual que en enviar-link-consulta).
-function calcularSaldoTotal(periodos: any[], expensas: any[], departamentoId: number, tasaMora: number) {
-  const hoy = new Date()
-  let saldoTotal = 0
-
-  for (const periodo of periodos) {
-    const exp = expensas.find(e => e.periodo_id === periodo.id && e.departamento_id === departamentoId)
-    if (!exp || exp.pagado) continue
-
-    const saldo = Math.max(0, Number(exp.monto_total ?? 0) - Number(exp.monto_pagado ?? 0))
-    if (saldo <= 0) continue
-
-    saldoTotal += saldo
-
-    if (periodo.fecha_vencimiento) {
-      const diasAtraso = (hoy.getTime() - new Date(periodo.fecha_vencimiento).getTime()) / MS_POR_DIA
-      const mesesAtraso = Math.floor(diasAtraso / 30)
-      if (mesesAtraso > 0) saldoTotal += saldo * (Number(tasaMora || 0) / 100) * mesesAtraso
-    }
-  }
-
-  return saldoTotal
-}
-
 function normalizarTelefono(telefono: string) {
   const limpio = telefono.trim().replace(/[\s-]/g, '')
   return limpio.startsWith('+') ? limpio : `+${limpio}`
@@ -148,53 +120,40 @@ serve(async (req) => {
 
     const { data: consorcio, error: consorcioError } = await supabase
       .from('consorcios')
-      .select('id, nombre, tasa_mora')
+      .select('id, nombre')
       .eq('id', consorcio_id)
       .single()
     if (consorcioError) throw consorcioError
 
-    const { data: periodos, error: periodosError } = await supabase
+    // Período cerrado más reciente del consorcio — su fecha_vencimiento es la que
+    // se muestra en la plantilla como "fecha de vencimiento del periodo".
+    const { data: periodoActual, error: periodoError } = await supabase
       .from('periodos_expensas')
-      .select('id, mes, anio, fecha_vencimiento')
+      .select('fecha_vencimiento')
       .eq('consorcio_id', consorcio_id)
       .eq('estado', 'cerrado')
       .order('anio', { ascending: false })
       .order('mes', { ascending: false })
-    if (periodosError) throw periodosError
+      .limit(1)
+      .maybeSingle()
+    if (periodoError) throw periodoError
 
-    // Período más reciente del consorcio — su fecha_vencimiento es la que se
-    // muestra en la plantilla como "fecha de vencimiento del periodo".
-    const periodoActual = (periodos ?? [])[0] ?? null
-
-    const { data: departamentos, error: deptosError } = await supabase
-      .from('departamentos')
-      .select('id, numeracion, telefono, token_consulta')
-      .eq('id_consorcio', consorcio_id)
-    if (deptosError) throw deptosError
-
-    const periodoIds = (periodos ?? []).map(p => p.id)
-    const deptoIds = (departamentos ?? []).map(d => d.id)
-
-    let expensas: any[] = []
-    if (periodoIds.length > 0 && deptoIds.length > 0) {
-      const { data, error } = await supabase
-        .from('expensas_departamento')
-        .select('periodo_id, departamento_id, monto_total, monto_pagado, pagado')
-        .in('periodo_id', periodoIds)
-        .in('departamento_id', deptoIds)
-      if (error) throw error
-      expensas = data ?? []
-    }
+    // Saldo total (con mora) de cada unidad, calculado en la base (saldos_consorcio,
+    // migraciones 0068/0069): el mismo número que ve el administrador en Liquidaciones.
+    const { data: saldos, error: saldosError } = await supabase.rpc('saldos_consorcio', {
+      p_consorcio_id: consorcio_id,
+    })
+    if (saldosError) throw saldosError
 
     let enviados = 0
     let sinTelefono = 0
     let sinDeuda = 0
     let errores = 0
 
-    for (const depto of departamentos ?? []) {
+    for (const depto of saldos ?? []) {
       if (!depto.telefono) { sinTelefono++; continue }
 
-      const saldoTotal = calcularSaldoTotal(periodos ?? [], expensas, depto.id, consorcio.tasa_mora)
+      const saldoTotal = Number(depto.saldo_total)
       if (saldoTotal <= 0) { sinDeuda++; continue }
 
       const contentVariables = {
@@ -209,7 +168,7 @@ serve(async (req) => {
         enviados++
       } else {
         errores++
-        console.error(`Twilio error (depto ${depto.id}, ${depto.telefono}):`, JSON.stringify(data))
+        console.error(`Twilio error (depto ${depto.departamento_id}, ${depto.telefono}):`, JSON.stringify(data))
       }
     }
 

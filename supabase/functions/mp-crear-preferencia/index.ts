@@ -5,7 +5,6 @@ const SUPABASE_URL         = Deno.env.get('SUPABASE_URL')!
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 
 const CONSULTA_BASE_URL = 'https://app.granito.com.ar/consulta'
-const MS_POR_DIA = 1000 * 60 * 60 * 24
 
 // Comisión fija que cobra Mercado Pago (no varía por consorcio, a diferencia
 // de comision_plataforma_fee que sí es configurable por consorcio).
@@ -48,7 +47,7 @@ serve(async (req) => {
     // inquilino de la unidad para no confiar solo en el link.
     const { data: depto, error: deptoError } = await supabase
       .from('departamentos')
-      .select('id, numeracion, propietario_dni, inquilino_dni, id_consorcio, consorcios(cliente_id, nombre, tasa_mora, comision_plataforma_fee, permite_pagos_parciales)')
+      .select('id, numeracion, propietario_dni, inquilino_dni, id_consorcio, consorcios(cliente_id, nombre, comision_plataforma_fee, permite_pagos_parciales)')
       .eq('token_consulta', token)
       .maybeSingle()
 
@@ -64,43 +63,22 @@ serve(async (req) => {
     const consorcio = depto.consorcios as any
     if (!consorcio?.cliente_id) return jsonError('No se pudo determinar el consorcio.', 400)
 
-    const { data: periodos, error: periodosError } = await supabase
-      .from('periodos_expensas')
-      .select('id, mes, anio, fecha_vencimiento')
-      .eq('consorcio_id', depto.id_consorcio)
-      .eq('estado', 'cerrado')
-    if (periodosError) throw periodosError
-    if (!periodos || periodos.length === 0) return jsonError('No hay períodos válidos para pagar.')
-
-    const { data: expensas, error: expensasError } = await supabase
-      .from('expensas_departamento')
-      .select('periodo_id, monto_total, monto_pagado, pagado')
-      .eq('departamento_id', depto.id)
-      .in('periodo_id', periodos.map(p => p.id))
-    if (expensasError) throw expensasError
-
-    const hoy = new Date()
-
-    function calcularMontoPeriodo(periodo: { fecha_vencimiento: string | null }, saldo: number) {
-      let monto = saldo
-      if (periodo.fecha_vencimiento) {
-        const diasAtraso = (hoy.getTime() - new Date(periodo.fecha_vencimiento).getTime()) / MS_POR_DIA
-        const mesesAtraso = Math.floor(diasAtraso / 30)
-        if (mesesAtraso > 0) monto += saldo * (Number(consorcio.tasa_mora || 0) / 100) * mesesAtraso
-      }
-      return redondear(monto)
-    }
+    // Períodos cerrados impagos de la unidad, con saldo e interés por mora calculados
+    // en la base (_expensas_deuda_periodos, migraciones 0068/0069): exactamente lo que
+    // el vecino ve en el Portal y el administrador en Liquidaciones.
+    const { data: deuda, error: deudaError } = await supabase.rpc('_expensas_deuda_periodos', {
+      p_consorcio_ids: [depto.id_consorcio],
+      p_departamento_id: depto.id,
+    })
+    if (deudaError) throw deudaError
+    const periodosDeuda = (deuda ?? []) as {
+      periodo_id: number; mes: number; anio: number; saldo: number; interes: number
+    }[]
+    if (periodosDeuda.length === 0) return jsonError('No hay períodos válidos para pagar.')
 
     // Todos los períodos impagos del departamento (no solo los pedidos), para
     // poder validar la regla de "no admite pagos parciales" del consorcio.
-    const periodosImpagosIds: number[] = []
-    for (const periodo of periodos) {
-      const exp = expensas?.find(e => e.periodo_id === periodo.id)
-      if (!exp || exp.pagado) continue
-      const saldo = Math.max(0, Number(exp.monto_total ?? 0) - Number(exp.monto_pagado ?? 0))
-      if (saldo <= 0) continue
-      periodosImpagosIds.push(periodo.id)
-    }
+    const periodosImpagosIds = periodosDeuda.map(p => Number(p.periodo_id))
 
     if (consorcio.permite_pagos_parciales === false) {
       const solicitados = [...new Set(periodos_ids)].sort((a, b) => a - b)
@@ -113,16 +91,12 @@ serve(async (req) => {
     const periodosAPagar: number[] = []
     let montoDeuda = 0
 
-    for (const periodo of periodos) {
-      if (!periodos_ids.includes(periodo.id)) continue
-      const exp = expensas?.find(e => e.periodo_id === periodo.id)
-      if (!exp || exp.pagado) continue
+    for (const periodo of periodosDeuda) {
+      const periodoId = Number(periodo.periodo_id)
+      if (!periodos_ids.includes(periodoId)) continue
 
-      const saldo = Math.max(0, Number(exp.monto_total ?? 0) - Number(exp.monto_pagado ?? 0))
-      if (saldo <= 0) continue
-
-      const monto = calcularMontoPeriodo(periodo, saldo)
-      periodosAPagar.push(periodo.id)
+      const monto = redondear(Number(periodo.saldo) + Number(periodo.interes))
+      periodosAPagar.push(periodoId)
       montoDeuda += monto
       items.push({
         title: `Expensas ${MESES_LABEL[periodo.mes - 1]} ${periodo.anio} - Unidad ${depto.numeracion}`,

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Dialog,
   DialogTitle,
@@ -23,7 +23,7 @@ import {
 import CloseIcon from '@mui/icons-material/Close'
 import PaymentsIcon from '@mui/icons-material/Payments'
 import PaidIcon from '@mui/icons-material/Paid'
-import { registrarPago } from '../services/expensas'
+import { getExpensasCerradasDepartamento, registrarPago } from '../services/expensas'
 const MESES_LABEL = [
   'Enero','Febrero','Marzo','Abril','Mayo','Junio',
   'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre',
@@ -46,19 +46,31 @@ function fmt(value) {
 }
 
 // Lista los períodos cerrados con liquidación guardada de UN departamento,
-// para registrar o anular el pago de cada uno por separado.
-export default function PagosDepartamentoDialog({ open, departamento, periodos, expensas, onClose, onPagoChange }) {
+// para registrar o anular el pago de cada uno por separado. Consulta solo esa unidad.
+export default function PagosDepartamentoDialog({ open, departamento, onClose, onPagoChange }) {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(false)
   const [payingItem, setPayingItem] = useState(null)
   const [montoInput, setMontoInput] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
 
-  const items = (periodos ?? [])
-    .map(periodo => {
-      const expensa = (expensas ?? []).find(e => e.periodo_id === periodo.id && e.departamento_id === departamento?.id)
-      return expensa ? { periodo, expensa } : null
-    })
-    .filter(Boolean)
+  const departamentoId = departamento?.id
+
+  async function cargar(id) {
+    const data = await getExpensasCerradasDepartamento(id)
+    setItems(data.map(({ periodos_expensas, ...expensa }) => ({ periodo: periodos_expensas, expensa })))
+  }
+
+  useEffect(() => {
+    if (!open || !departamentoId) return
+    setItems([])
+    setError(null)
+    setLoading(true)
+    cargar(departamentoId)
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [open, departamentoId])
 
   function startPago(item) {
     setPayingItem(item)
@@ -80,6 +92,7 @@ export default function PagosDepartamentoDialog({ open, departamento, periodos, 
     setError(null)
     try {
       await registrarPago(payingItem.expensa.id, { pagado: true, monto_pagado: Number(montoInput) })
+      await cargar(departamentoId)
       onPagoChange?.()
       setPayingItem(null)
     } catch (err) {
@@ -94,6 +107,7 @@ export default function PagosDepartamentoDialog({ open, departamento, periodos, 
     setError(null)
     try {
       await registrarPago(item.expensa.id, { pagado: false, monto_pagado: null })
+      await cargar(departamentoId)
       onPagoChange?.()
     } catch (err) {
       setError(err.message)
@@ -112,7 +126,7 @@ export default function PagosDepartamentoDialog({ open, departamento, periodos, 
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Box>
-          <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: '#111827' }}>
+          <Typography component="div" sx={{ fontSize: '1rem', fontWeight: 700, color: '#111827' }}>
             Pagos — {departamento && <Chip label={departamento.numeracion} size="small" sx={{ ml: 0.5, height: 20, fontSize: '0.68rem', fontWeight: 600, bgcolor: ACCENT_LIGHT, color: ACCENT, border: 'none' }} />}
           </Typography>
           {departamento?.propietario && (
@@ -124,7 +138,9 @@ export default function PagosDepartamentoDialog({ open, departamento, periodos, 
       <DialogContent>
         {error && <Alert severity="error" sx={{ mb: 2, borderRadius: '8px', fontSize: '0.82rem' }}>{error}</Alert>}
 
-        {items.length === 0 ? (
+        {loading ? (
+          <Box display="flex" justifyContent="center" py={3}><CircularProgress size={22} sx={{ color: ACCENT }} /></Box>
+        ) : items.length === 0 ? (
           <Typography sx={{ fontSize: '0.82rem', color: '#9CA3AF', py: 3, textAlign: 'center' }}>
             No hay períodos cerrados con liquidación guardada para este departamento.
           </Typography>

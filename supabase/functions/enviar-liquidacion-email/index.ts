@@ -33,32 +33,33 @@ function fmt(value: number) {
   return `$${value.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-const MS_POR_DIA = 1000 * 60 * 60 * 24
+// Valida que quien llama es un usuario logueado y que su cliente_id es dueño
+// del consorcio — la anon key sola no alcanza (misma validación que
+// enviar-liquidacion-whatsapp; ver ANALISIS_SEGURIDAD.md, punto 1).
+async function validarAcceso(supabase: any, req: Request, consorcioId: string) {
+  const token = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '')
+  if (!token) return { ok: false, status: 401, error: 'No autenticado.' }
 
-// Mismo cálculo que src/utils/calcularSaldosMora.js, para un solo departamento
-// (duplicado acá porque las Edge Functions no comparten bundle con el frontend,
-// igual que en enviar-link-consulta / enviar-liquidacion-whatsapp).
-function calcularSaldoTotal(periodos: any[], expensas: any[], departamentoId: number, tasaMora: number) {
-  const hoy = new Date()
-  let saldoTotal = 0
+  const { data: { user }, error: userError } = await supabase.auth.getUser(token)
+  if (userError || !user) return { ok: false, status: 401, error: 'No autenticado.' }
 
-  for (const periodo of periodos) {
-    const exp = expensas.find(e => e.periodo_id === periodo.id && e.departamento_id === departamentoId)
-    if (!exp || exp.pagado) continue
+  const { data: perfil } = await supabase
+    .from('usuarios')
+    .select('cliente_id')
+    .eq('auth_user_id', user.id)
+    .maybeSingle()
+  if (!perfil) return { ok: false, status: 403, error: 'No autorizado.' }
 
-    const saldo = Math.max(0, Number(exp.monto_total ?? 0) - Number(exp.monto_pagado ?? 0))
-    if (saldo <= 0) continue
-
-    saldoTotal += saldo
-
-    if (periodo.fecha_vencimiento) {
-      const diasAtraso = (hoy.getTime() - new Date(periodo.fecha_vencimiento).getTime()) / MS_POR_DIA
-      const mesesAtraso = Math.floor(diasAtraso / 30)
-      if (mesesAtraso > 0) saldoTotal += saldo * (Number(tasaMora || 0) / 100) * mesesAtraso
-    }
+  const { data: consorcio } = await supabase
+    .from('consorcios')
+    .select('cliente_id')
+    .eq('id', consorcioId)
+    .maybeSingle()
+  if (!consorcio || consorcio.cliente_id !== perfil.cliente_id) {
+    return { ok: false, status: 403, error: 'No autorizado para este consorcio.' }
   }
 
-  return saldoTotal
+  return { ok: true }
 }
 
 function armarHtml(consorcioNombre: string, numeracion: string, saldoTotal: number, link: string) {
@@ -115,52 +116,41 @@ serve(async (req) => {
 
     const { data: periodo, error: periodoError } = await supabase
       .from('periodos_expensas')
-      .select('id, mes, anio, consorcio_id, consorcios(nombre, tasa_mora)')
+      .select('id, mes, anio, consorcio_id, consorcios(nombre)')
       .eq('id', periodo_id)
-      .single()
+      .maybeSingle()
     if (periodoError) throw periodoError
-
-    const { data: periodos, error: periodosError } = await supabase
-      .from('periodos_expensas')
-      .select('id, mes, anio, fecha_vencimiento')
-      .eq('consorcio_id', periodo.consorcio_id)
-      .eq('estado', 'cerrado')
-      .order('anio', { ascending: false })
-      .order('mes', { ascending: false })
-    if (periodosError) throw periodosError
-
-    const { data: departamentos, error: deptosError } = await supabase
-      .from('departamentos')
-      .select('id, numeracion, email, token_consulta')
-      .eq('id_consorcio', periodo.consorcio_id)
-      .eq('activo', true)
-    if (deptosError) throw deptosError
-
-    const periodoIds = (periodos ?? []).map(p => p.id)
-    const deptoIds = (departamentos ?? []).map(d => d.id)
-
-    let expensas: any[] = []
-    if (periodoIds.length > 0 && deptoIds.length > 0) {
-      const { data, error } = await supabase
-        .from('expensas_departamento')
-        .select('periodo_id, departamento_id, monto_total, monto_pagado, pagado')
-        .in('periodo_id', periodoIds)
-        .in('departamento_id', deptoIds)
-      if (error) throw error
-      expensas = data ?? []
+    if (!periodo) {
+      return new Response(JSON.stringify({ error: 'Período no encontrado.' }), {
+        status: 404, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
     }
 
+    const acceso = await validarAcceso(supabase, req, periodo.consorcio_id)
+    if (!acceso.ok) {
+      return new Response(JSON.stringify({ error: acceso.error }), {
+        status: acceso.status, headers: { ...CORS, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Saldo total (con mora) de cada unidad, calculado en la base (saldos_consorcio,
+    // migraciones 0068/0069): el mismo número que ve el administrador en Liquidaciones.
+    const { data: saldos, error: saldosError } = await supabase.rpc('saldos_consorcio', {
+      p_consorcio_id: periodo.consorcio_id,
+    })
+    if (saldosError) throw saldosError
+    const departamentos = (saldos ?? []).filter((d: any) => d.activo !== false)
+
     const consorcioNombre = periodo.consorcios?.nombre ?? ''
-    const tasaMora = periodo.consorcios?.tasa_mora
 
     let enviados = 0
     let sinEmail = 0
     let errores = 0
 
-    for (const depto of departamentos ?? []) {
+    for (const depto of departamentos) {
       if (!depto.email) { sinEmail++; continue }
 
-      const saldoTotal = calcularSaldoTotal(periodos ?? [], expensas, depto.id, tasaMora)
+      const saldoTotal = Number(depto.saldo_total)
       const link = `${CONSULTA_BASE_URL}/${depto.token_consulta}`
       const html = armarHtml(consorcioNombre, depto.numeracion, saldoTotal, link)
 
@@ -183,7 +173,7 @@ serve(async (req) => {
       } else {
         errores++
         const emailData = await emailRes.json()
-        console.error(`Resend error (depto ${depto.id}, ${depto.email}):`, JSON.stringify(emailData))
+        console.error(`Resend error (depto ${depto.departamento_id}, ${depto.email}):`, JSON.stringify(emailData))
       }
     }
 

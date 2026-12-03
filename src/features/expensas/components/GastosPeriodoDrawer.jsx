@@ -37,7 +37,7 @@ import AddIcon from '@mui/icons-material/Add'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
 import ForwardToInboxIcon from '@mui/icons-material/ForwardToInbox'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
-import { createGasto, deleteGasto, getDepartamentosConCoeficiente, getExpensasDepartamento, getGastosByPeriodo, saveExpensasDepartamento, updateGasto } from '../services/expensas'
+import { createGasto, deleteGasto, getDepartamentosConCoeficiente, getExpensasDepartamento, getGastosByPeriodo, guardarLiquidacionPeriodo, updateGasto } from '../services/expensas'
 import { enviarLiquidacionEmail } from '../../portal/services/portal'
 import { calcLiquidacion } from '../../../shared/utils/calcLiquidacion'
 
@@ -95,7 +95,6 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
   const [formCollapsed, setFormCollapsed] = useState(false)
 
   // Liquidación (guardado de montos por departamento, sin grilla acá)
-  const [expensasDep, setExpensasDep] = useState([])
   const [liquidacionGuardada, setLiquidacionGuardada] = useState(false)
   const [gastosCambiados, setGastosCambiados] = useState(false)
   const [savingLiquidacion, setSavingLiquidacion] = useState(false)
@@ -129,7 +128,6 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
         setGastosPeriodo(gastos)
         setDepartamentosPeriodo(deptos)
         setGastoForm(prev => ({ ...prev, departamentos_ids: deptos.filter(d => d.activo !== false).map(d => d.id) }))
-        setExpensasDep(expDep)
         setLiquidacionGuardada(expDep.length > 0)
       })
       .catch(err => setGastosError(err.message))
@@ -210,16 +208,7 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
     setSavingLiquidacion(true)
     setGastosError(null)
     try {
-      const items = liquidacion.map(l => ({
-        periodo_id: Number(periodo.id),
-        departamento_id: l.departamento_id,
-        monto_ordinario: l.monto_ordinario,
-        monto_extraordinario: l.monto_extraordinario,
-        monto_total: l.monto_total,
-        pagado: pagadoMap[l.departamento_id]?.pagado ?? false,
-        monto_pagado: pagadoMap[l.departamento_id]?.monto_pagado ?? null,
-      }))
-      await saveExpensasDepartamento(periodo.id, items)
+      await guardarLiquidacionPeriodo(periodo.id)
       setLiquidacionGuardada(true)
       setGastosCambiados(false)
       onLiquidacionChange?.(periodo.id)
@@ -259,7 +248,6 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
   const totalGralDrawer = totalOrdDrawer + totalExtDrawer
   const liquidacion = calcLiquidacion(departamentosPeriodo, gastosPeriodo)
   const depsExcluidos = liquidacion.filter(l => l.hasProblematicGastos)
-  const pagadoMap = Object.fromEntries(expensasDep.map(e => [e.departamento_id, e]))
 
   return (
     <>

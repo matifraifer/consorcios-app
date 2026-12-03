@@ -13,27 +13,14 @@ import CloseIcon from '@mui/icons-material/Close'
 import { crearPreferenciaPago } from '../../integraciones/services/mercadopago'
 import { getPortalAlquilerDni, getPortalAlquilerToken, getPortalDniExiste, getPortalFirmaRecibo, getPortalExpensasDni, getPortalExpensasToken, logPortalError } from '../services/portal'
 import { getClientePublico } from '../../propiedades/services/propiedades'
-import { calcularSaldosMora } from '../../../shared/utils/calcularSaldosMora'
 import { computeDepositoInicial, computeDiferenciaDeposito, computeMontoActualizado, computeMora, esActualizacion, fechaVencimientoCuota } from '../../contratos/utils/actualizacionContrato.js'
 import { generarReciboContrato } from '../../contratos/services/reciboContrato.js'
 import PortalErrorBoundary from '../../../shared/components/PortalErrorBoundary'
-
-const MS_POR_DIA = 1000 * 60 * 60 * 24
 
 // Comisión fija de Mercado Pago, usada solo para estimar en pantalla la
 // tarifa de servicio; el monto real que se cobra siempre lo recalcula
 // mp-crear-preferencia server-side con la misma fórmula.
 const MP_COMISION_PCT = 6.19
-
-// Estimación de mora por período para mostrar en la UI antes de pagar; el
-// monto real que se cobra siempre lo recalcula mp-crear-preferencia server-side.
-function montoConMora(saldo, fechaVencimiento, tasaMora) {
-  if (!fechaVencimiento) return saldo
-  const diasAtraso = (new Date() - new Date(fechaVencimiento)) / MS_POR_DIA
-  const mesesAtraso = Math.floor(diasAtraso / 30)
-  if (mesesAtraso <= 0) return saldo
-  return saldo + saldo * (Number(tasaMora || 0) / 100) * mesesAtraso
-}
 
 // Recarga la deuda para que, después de que Mercado Pago descuente su propia
 // comisión, al consorcio le llegue el 100% de montoDeuda y a la plataforma
@@ -292,31 +279,31 @@ function GastosGrupo({ titulo, gastos }) {
   )
 }
 
-// Arma el objeto de "resultado" de una unidad (igual forma que antes,
-// calculando saldos/mora client-side) a partir de lo que devuelve la RPC.
+// Arma el objeto de "resultado" de una unidad a partir de lo que devuelve la RPC.
+// Saldos y mora vienen calculados en la base ('deuda', función _portal_deuda_unidad,
+// migración 0068): la misma fórmula que ve el administrador en Liquidaciones.
 function armarUnidad(data) {
-  const [saldo] = calcularSaldosMora(
-    [{ id: data.departamento_id, numeracion: data.numeracion, inquilino: data.inquilino, propietarios: null }],
-    data.periodos,
-    data.expensas,
-    data.tasa_mora
-  )
-  const periodosAdeudados = data.periodos
-    .map(periodo => {
-      const exp = data.expensas.find(e => e.periodo_id === periodo.id)
-      if (!exp || exp.pagado) return null
-      const saldoPeriodo = Math.max(0, Number(exp.monto_total ?? 0) - Number(exp.monto_pagado ?? 0))
-      if (saldoPeriodo <= 0) return null
-      return {
-        ...periodo,
-        saldo: saldoPeriodo,
-        montoConMora: montoConMora(saldoPeriodo, periodo.fecha_vencimiento, data.tasa_mora),
-        gastos: (data.gastos ?? []).filter(g => g.periodo_id === periodo.id),
-      }
-    })
-    .filter(Boolean)
+  const deuda = data.deuda ?? { saldo_ultimo: 0, saldo_mora: 0, interes_mora: 0, periodos: [] }
+  const periodoPorId = Object.fromEntries((data.periodos ?? []).map(p => [p.id, p]))
+  const periodosAdeudados = (deuda.periodos ?? [])
+    .filter(dp => periodoPorId[dp.periodo_id])
+    .map(dp => ({
+      ...periodoPorId[dp.periodo_id],
+      saldo: Number(dp.saldo),
+      montoConMora: Number(dp.saldo) + Number(dp.interes),
+      gastos: (data.gastos ?? []).filter(g => g.periodo_id === dp.periodo_id),
+    }))
+  const saldoUltimo = Number(deuda.saldo_ultimo)
+  const saldoMora = Number(deuda.saldo_mora)
+  const interesMora = Number(deuda.interes_mora)
   return {
-    ...saldo,
+    departamento_id: data.departamento_id,
+    numeracion: data.numeracion,
+    inquilino: data.inquilino,
+    saldoUltimo,
+    saldoMora,
+    interesMora,
+    saldoTotal: saldoUltimo + saldoMora + interesMora,
     departamentoId: data.departamento_id,
     token: data.token_consulta,
     consorcioNombre: data.consorcio_nombre,

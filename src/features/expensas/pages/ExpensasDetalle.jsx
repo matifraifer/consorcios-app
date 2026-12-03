@@ -40,7 +40,7 @@ import PaidIcon from '@mui/icons-material/Paid'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { closePeriodo, createGasto, deleteGasto, getDepartamentosConCoeficiente, getExpensasDepartamento, getGastosByPeriodo, getPeriodoById, registrarPago, saveExpensasDepartamento, updateGasto } from '../services/expensas'
+import { closePeriodo, createGasto, deleteGasto, getDepartamentosConCoeficiente, getExpensasDepartamento, getGastosByPeriodo, getPeriodoById, guardarLiquidacionPeriodo, registrarPago, updateGasto } from '../services/expensas'
 import { enviarLiquidacionEmail } from '../../portal/services/portal'
 import { calcLiquidacion } from '../../../shared/utils/calcLiquidacion'
 
@@ -240,16 +240,7 @@ export default function ExpensasDetalle() {
   async function handleSaveLiquidacion() {
     setSavingLiquidacion(true)
     try {
-      const items = liquidacion.map(l => ({
-        periodo_id:           Number(id),
-        departamento_id:      l.departamento_id,
-        monto_ordinario:      l.monto_ordinario,
-        monto_extraordinario: l.monto_extraordinario,
-        monto_total:          l.monto_total,
-        pagado:               pagadoMap[l.departamento_id]?.pagado ?? false,
-        monto_pagado:         pagadoMap[l.departamento_id]?.monto_pagado ?? null,
-      }))
-      await saveExpensasDepartamento(id, items)
+      await guardarLiquidacionPeriodo(id)
       const newExpensasDep = await getExpensasDepartamento(id)
       setExpensasDep(newExpensasDep)
       setLiquidacionGuardada(true)

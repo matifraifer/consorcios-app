@@ -29,7 +29,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     Promise.all([
-      getDashboardDeuda(clienteId),
+      getDashboardDeuda(),
       getCRMDashboardData(clienteId),
       getTotalDepartamentosActivos(clienteId),
       getPagosContratoCliente(clienteId),

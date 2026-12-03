@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import * as XLSX from 'xlsx'
 import {
   Box,
   Typography,
@@ -33,6 +32,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import ErrorIcon from '@mui/icons-material/Error'
 import { createPropietario, getConsorcios, getPropietarios, importarPropietarios } from '../services/consorcios'
 import { useAuth } from '../../auth/AuthContext.jsx'
+import { descargarPlantillaUnidades, leerExcelUnidades } from '../utils/excelUnidades'
 
 const DRAWER_WIDTH = 420
 const IMPORT_DRAWER_WIDTH = 620
@@ -130,51 +130,20 @@ export default function Propietarios() {
   }
 
   function downloadEjemplo() {
-    const ws = XLSX.utils.aoa_to_sheet([
-      ['Unidad', 'Propietario', 'DNI'],
-      ['1A', 'García Juan', '30123456'],
-      ['2B', 'López, María', '28654321'],
-      ['3C', 'Martínez Carlos', '25987654'],
-    ])
-    ws['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 14 }]
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Propietarios')
-    XLSX.writeFile(wb, 'plantilla_propietarios.xlsx')
+    descargarPlantillaUnidades('Propietarios', 'plantilla_propietarios.xlsx')
   }
 
-  function handleFileChange(e) {
+  async function handleFileChange(e) {
     const file = e.target.files[0]
     if (!file) return
     setPreview([])
     setResultados([])
     setImportError(null)
-
-    const reader = new FileReader()
-    reader.onload = (ev) => {
-      try {
-        const wb = XLSX.read(ev.target.result, { type: 'array' })
-        const ws = wb.Sheets[wb.SheetNames[0]]
-        const rows = XLSX.utils.sheet_to_json(ws, { header: 1 })
-        // Ignorar encabezado y filas vacías
-        const filas = rows
-          .slice(1)
-          .filter(r => r.some(Boolean))
-          .map(r => ({
-            unidad: String(r[0] ?? '').trim(),
-            propietario: String(r[1] ?? '').trim(),
-            dni: String(r[2] ?? '').trim(),
-          }))
-          .filter(f => f.unidad || f.propietario || f.dni)
-        if (filas.length === 0) {
-          setImportError('El archivo no contiene filas con datos.')
-          return
-        }
-        setPreview(filas)
-      } catch {
-        setImportError('No se pudo leer el archivo. Asegurate de que sea un .xlsx o .xls válido.')
-      }
+    try {
+      setPreview(await leerExcelUnidades(file))
+    } catch (err) {
+      setImportError(err.message)
     }
-    reader.readAsArrayBuffer(file)
   }
 
   async function handleImportar() {
