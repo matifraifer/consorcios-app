@@ -40,7 +40,8 @@ import PaidIcon from '@mui/icons-material/Paid'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { closePeriodo, createGasto, deleteGasto, getDepartamentosConCoeficiente, getExpensasDepartamento, getGastosByPeriodo, getPeriodoById, guardarLiquidacionPeriodo, registrarPago, updateGasto } from '../services/expensas'
+import { closePeriodo, createGasto, deleteGasto, getDepartamentosConCoeficiente, getExpensasDepartamento, getGastosByPeriodo, getPeriodoById, guardarLiquidacionPeriodo, updateGasto } from '../services/expensas'
+import PagosDepartamentoDialog from '../components/PagosDepartamentoDialog.jsx'
 import { enviarLiquidacionEmail } from '../../portal/services/portal'
 import { calcLiquidacion } from '../../../shared/utils/calcLiquidacion'
 
@@ -82,8 +83,6 @@ export default function ExpensasDetalle() {
 
   // Modal pago
   const [pagoModal, setPagoModal] = useState({ open: false, item: null })
-  const [montoPagadoInput, setMontoPagadoInput] = useState('')
-  const [savingPago, setSavingPago] = useState(false)
 
   // Cerrar periodo (paso 1: confirmar cierre / paso 2: enviar mail masivo)
   const [confirmClose, setConfirmClose] = useState(false)
@@ -190,50 +189,11 @@ export default function ExpensasDetalle() {
   }
 
   function openPagoModal(l) {
-    const entry = pagadoMap[l.departamento_id]
     setPagoModal({ open: true, item: l })
-    setMontoPagadoInput(
-      entry?.monto_pagado != null
-        ? String(entry.monto_pagado)
-        : l.monto_total != null
-          ? String(Number(l.monto_total).toFixed(2))
-          : ''
-    )
   }
 
   function closePagoModal() {
     setPagoModal({ open: false, item: null })
-  }
-
-  async function handleRegistrarPago() {
-    const entry = pagadoMap[pagoModal.item.departamento_id]
-    if (!entry || !montoPagadoInput) return
-    setSavingPago(true)
-    try {
-      await registrarPago(entry.id, { pagado: true, monto_pagado: Number(montoPagadoInput) })
-      setExpensasDep(prev => prev.map(e =>
-        e.id === entry.id ? { ...e, pagado: true, monto_pagado: Number(montoPagadoInput) } : e
-      ))
-      closePagoModal()
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setSavingPago(false)
-    }
-  }
-
-  async function handleAnularPago(departamentoId) {
-    const entry = pagadoMap[departamentoId]
-    if (!entry) return
-    try {
-      await registrarPago(entry.id, { pagado: false, monto_pagado: null })
-      setExpensasDep(prev => prev.map(e =>
-        e.id === entry.id ? { ...e, pagado: false, monto_pagado: null } : e
-      ))
-      closePagoModal()
-    } catch (err) {
-      setError(err.message)
-    }
   }
 
   // --- Liquidacion ---
@@ -700,61 +660,17 @@ export default function ExpensasDetalle() {
         </DialogActions>
       </Dialog>
 
-      {/* ── Modal Pago ── */}
-      <Dialog open={pagoModal.open} onClose={closePagoModal} maxWidth="xs" fullWidth>
-        <DialogTitle>
-          {pagadoMap[pagoModal.item?.departamento_id]?.pagado ? 'Editar pago registrado' : 'Registrar pago'}
-        </DialogTitle>
-        <DialogContent>
-          {pagoModal.item && (
-            <Box>
-              <Box display="flex" gap={1} alignItems="center" mb={1} mt={1}>
-                <Chip label={pagoModal.item.numeracion} size="small" variant="outlined" />
-                <Typography variant="body2" color="text.secondary">
-                  {pagoModal.item.propietario}
-                </Typography>
-              </Box>
-              <Typography variant="body2" color="text.secondary" mb={2}>
-                Monto esperado: <strong>{fmt(pagoModal.item.monto_total)}</strong>
-              </Typography>
-              {pagadoMap[pagoModal.item.departamento_id]?.pagado && (
-                <Alert severity="success" sx={{ mb: 2 }}>
-                  Pago registrado por <strong>{fmt(pagadoMap[pagoModal.item.departamento_id]?.monto_pagado ?? 0)}</strong>
-                </Alert>
-              )}
-              <TextField
-                label="Monto recibido"
-                type="number"
-                fullWidth
-                value={montoPagadoInput}
-                onChange={e => setMontoPagadoInput(e.target.value)}
-                slotProps={{
-                  htmlInput: { min: 0, step: '0.01' },
-                  input: { startAdornment: <InputAdornment position="start">$</InputAdornment> },
-                }}
-                autoFocus
-              />
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions>
-          {pagadoMap[pagoModal.item?.departamento_id]?.pagado && (
-            <Button color="error" onClick={() => handleAnularPago(pagoModal.item?.departamento_id)} sx={{ mr: 'auto' }}>
-              Anular pago
-            </Button>
-          )}
-          <Button onClick={closePagoModal}>Cancelar</Button>
-          <Button
-            variant="contained"
-            color="success"
-            onClick={handleRegistrarPago}
-            disabled={savingPago || !montoPagadoInput}
-            startIcon={savingPago ? <CircularProgress size={18} color="inherit" /> : null}
-          >
-            {savingPago ? 'Guardando...' : 'Confirmar pago'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {/* ── Pagos de la unidad (registro con historial, pagos parciales y anulación) ── */}
+      <PagosDepartamentoDialog
+        open={pagoModal.open}
+        departamento={pagoModal.item && {
+          id: pagoModal.item.departamento_id,
+          numeracion: pagoModal.item.numeracion,
+          propietario: pagoModal.item.propietario,
+        }}
+        onClose={closePagoModal}
+        onPagoChange={() => getExpensasDepartamento(id).then(setExpensasDep).catch(() => {})}
+      />
 
       {/* ── Cierre de período (paso 1) + envío masivo de correo (paso 2) ── */}
       <Dialog

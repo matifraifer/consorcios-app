@@ -125,26 +125,24 @@ serve(async (req) => {
     const payment = await paymentRes.json()
 
     if (payment.status === 'approved') {
-      await supabase
+      // Primero se guarda el mp_payment_id (sale en las observaciones del pago) y se
+      // registran los pagos de cada período en pagos_expensas (capital + interés cobrados,
+      // RPC idempotente, migración 0072). Recién después se marca el mp_pago como
+      // aprobado: si algo falla en el medio, el reintento del webhook vuelve a entrar.
+      const { error: idError } = await supabase
         .from('mp_pagos')
-        .update({ estado: 'aprobado', mp_payment_id: String(paymentId), updated_at: new Date().toISOString() })
+        .update({ mp_payment_id: String(paymentId), updated_at: new Date().toISOString() })
         .eq('id', pago.id)
+      if (idError) throw idError
 
-      for (const periodoId of pago.periodos_ids as number[]) {
-        const { data: exp } = await supabase
-          .from('expensas_departamento')
-          .select('monto_total')
-          .eq('departamento_id', pago.departamento_id)
-          .eq('periodo_id', periodoId)
-          .maybeSingle()
-        if (!exp) continue
+      const { error: registroError } = await supabase.rpc('registrar_pago_mp', { p_mp_pago_id: pago.id })
+      if (registroError) throw registroError
 
-        await supabase
-          .from('expensas_departamento')
-          .update({ pagado: true, monto_pagado: exp.monto_total })
-          .eq('departamento_id', pago.departamento_id)
-          .eq('periodo_id', periodoId)
-      }
+      const { error: estadoError } = await supabase
+        .from('mp_pagos')
+        .update({ estado: 'aprobado', updated_at: new Date().toISOString() })
+        .eq('id', pago.id)
+      if (estadoError) throw estadoError
     } else if (payment.status === 'rejected' || payment.status === 'cancelled') {
       await supabase
         .from('mp_pagos')

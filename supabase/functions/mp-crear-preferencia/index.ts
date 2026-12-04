@@ -89,14 +89,20 @@ serve(async (req) => {
 
     const items: { title: string; quantity: number; unit_price: number; currency_id: string }[] = []
     const periodosAPagar: number[] = []
+    // Capital e interés cobrados por período: mp-webhook los registra tal cual en
+    // pagos_expensas (registrar_pago_mp, migración 0072) cuando el pago se aprueba.
+    const detalle: { periodo_id: number; saldo: number; interes: number }[] = []
     let montoDeuda = 0
 
     for (const periodo of periodosDeuda) {
       const periodoId = Number(periodo.periodo_id)
       if (!periodos_ids.includes(periodoId)) continue
 
-      const monto = redondear(Number(periodo.saldo) + Number(periodo.interes))
+      const saldo = redondear(Number(periodo.saldo))
+      const interes = redondear(Number(periodo.interes))
+      const monto = redondear(saldo + interes)
       periodosAPagar.push(periodoId)
+      detalle.push({ periodo_id: periodoId, saldo, interes })
       montoDeuda += monto
       items.push({
         title: `Expensas ${MESES_LABEL[periodo.mes - 1]} ${periodo.anio} - Unidad ${depto.numeracion}`,
@@ -146,6 +152,7 @@ serve(async (req) => {
         cliente_id: consorcio.cliente_id,
         departamento_id: depto.id,
         periodos_ids: periodosAPagar,
+        detalle,
         monto: montoTotal,
         comision_plataforma: comisionPlataforma > 0 ? comisionPlataforma : null,
         recargo_mp: comisionPlataforma > 0 ? recargoMp : null,

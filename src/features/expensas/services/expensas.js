@@ -259,13 +259,18 @@ export async function getSaldosConsorcio(consorcio_id) {
 export async function getExpensasCerradasDepartamento(departamento_id) {
   const { data, error } = await supabase
     .from('expensas_departamento')
-    .select('id, periodo_id, monto_total, monto_pagado, pagado, periodos_expensas!inner(id, mes, anio, estado)')
+    .select('id, periodo_id, monto_total, monto_pagado, pagado, periodos_expensas!inner(id, mes, anio, estado), pagos_expensas(id, fecha, monto, interes, medio, observaciones, anulado_at, motivo_anulacion, created_at)')
     .eq('departamento_id', departamento_id)
     .eq('periodos_expensas.estado', 'cerrado')
   if (error) throw error
-  return (data ?? []).sort((a, b) =>
-    b.periodos_expensas.anio - a.periodos_expensas.anio || b.periodos_expensas.mes - a.periodos_expensas.mes
-  )
+  return (data ?? [])
+    .map(e => ({
+      ...e,
+      pagos_expensas: (e.pagos_expensas ?? []).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || b.id - a.id),
+    }))
+    .sort((a, b) =>
+      b.periodos_expensas.anio - a.periodos_expensas.anio || b.periodos_expensas.mes - a.periodos_expensas.mes
+    )
 }
 
 export async function getExpensasDepartamento(periodo_id) {
@@ -277,15 +282,36 @@ export async function getExpensasDepartamento(periodo_id) {
   return data
 }
 
-export async function registrarPago(id, { pagado, monto_pagado }) {
-  const { data, error } = await supabase
-    .from('expensas_departamento')
-    .update({ pagado, monto_pagado: monto_pagado ?? null })
-    .eq('id', id)
-    .select()
-    .single()
+// ---- PAGOS DE EXPENSAS (0072) ----
+// pagado / monto_pagado de expensas_departamento los calcula la base a partir de
+// pagos_expensas; no se pueden editar directo.
+
+// monto = capital que baja la deuda de la expensa; interes = mora cobrada (aparte).
+export async function registrarPagoExpensa(expensaId, { monto, interes = 0, medio = 'efectivo', fecha = null, observaciones = null }) {
+  const { data, error } = await supabase.rpc('registrar_pago_expensa', {
+    p_expensa_id: expensaId,
+    p_monto: Number(monto),
+    p_interes: Number(interes || 0),
+    p_medio: medio,
+    p_fecha: fecha || null,
+    p_observaciones: observaciones || null,
+  })
   if (error) throw error
   return data
+}
+
+export async function anularPagoExpensa(pagoId, motivo = null) {
+  const { error } = await supabase.rpc('anular_pago_expensa', { p_pago_id: pagoId, p_motivo: motivo })
+  if (error) throw error
+}
+
+// Saldo e interés a hoy de cada período impago de una unidad (misma fórmula que Liquidaciones).
+export async function getDeudaDepartamento(departamentoId) {
+  const { data, error } = await supabase.rpc('deuda_departamento', { p_departamento_id: departamentoId })
+  if (error) throw error
+  return Object.fromEntries((data ?? []).map(d => [Number(d.periodo_id), {
+    saldo: Number(d.saldo), interes: Number(d.interes), meses: d.meses_atraso,
+  }]))
 }
 
 // Calcula y guarda la liquidación del período en la base, en una sola transacción
