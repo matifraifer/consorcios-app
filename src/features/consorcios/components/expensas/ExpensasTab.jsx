@@ -15,6 +15,8 @@ import TabActions from '../TabActions.jsx'
 import NuevoPeriodoDrawer from './NuevoPeriodoDrawer.jsx'
 import CerrarPeriodoDrawer from './CerrarPeriodoDrawer.jsx'
 import DescargarGastosDialog from './DescargarGastosDialog.jsx'
+import { getPeriodosByConsorcio } from '../../../expensas/services/expensas'
+import { periodoOVirtual } from '../../../expensas/utils/periodos'
 import {
   ACCENT, ACCENT_LIGHT, MESES_LABEL, fmt, headerOutlinedBtnSx, headerPrimaryBtnSx, tablePaperSx, thSx,
 } from '../../styles'
@@ -87,6 +89,7 @@ export default function ExpensasTab({
 
   const [gastosDrawerOpen, setGastosDrawerOpen] = useState(false)
   const [selectedPeriodo, setSelectedPeriodo] = useState(null)
+  const [modoNuevoGasto, setModoNuevoGasto] = useState(false)
 
   const [cerrarPeriodo, setCerrarPeriodo] = useState(null)
   const [resultadoAviso, setResultadoAviso] = useState(null)
@@ -117,8 +120,25 @@ export default function ExpensasTab({
   }, [departamentos, liquidaciones])
 
   function openGastosDrawer(periodo) {
+    setModoNuevoGasto(false)
     setSelectedPeriodo(periodo)
     setGastosDrawerOpen(true)
+  }
+
+  // "Nuevo gasto": mes y año se eligen dentro del drawer (arranca en el mes actual). Si ese
+  // período no existe, el drawer recibe uno virtual y lo crea al guardar el primer gasto.
+  function openNuevoGasto() {
+    const hoy = new Date()
+    setModoNuevoGasto(true)
+    setSelectedPeriodo(periodoOVirtual(periodos, consorcioId, hoy.getMonth() + 1, hoy.getFullYear()))
+    setGastosDrawerOpen(true)
+  }
+
+  function handlePeriodoCreadoDesdeGasto(periodo) {
+    const conGastos = { ...periodo, gastos: [] }
+    setPeriodos(prev => [conGastos, ...prev].sort((a, b) => b.anio - a.anio || b.mes - a.mes))
+    setExpandidos(prev => new Set(prev).add(periodo.anio))
+    setSelectedPeriodo(conGastos)
   }
 
   function handlePeriodoCreado(periodo) {
@@ -134,6 +154,19 @@ export default function ExpensasTab({
     setPeriodos(prev => prev.map(p =>
       p.id === periodoId ? { ...p, gastos: gastos.map(g => ({ monto: g.monto })) } : p
     ))
+  }
+
+  // Un gasto recurrente puede crear períodos nuevos o cambiar gastos de otros meses
+  async function recargarPeriodos() {
+    try {
+      const per = await getPeriodosByConsorcio(consorcioId)
+      setPeriodos(per)
+      setExpandidos(prev => {
+        const next = new Set(prev)
+        per.filter(p => p.estado === 'abierto').forEach(p => next.add(p.anio))
+        return next
+      })
+    } catch { /* la grilla se actualiza en la próxima carga */ }
   }
 
   function handlePeriodoCerrado(periodoId) {
@@ -152,6 +185,9 @@ export default function ExpensasTab({
         >
           Descargar detalle de gastos
         </Button>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={openNuevoGasto} sx={headerOutlinedBtnSx}>
+          Nuevo gasto
+        </Button>
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setNuevoPeriodoOpen(true)} sx={headerPrimaryBtnSx}>
           Nuevo período
         </Button>
@@ -160,7 +196,7 @@ export default function ExpensasTab({
       {/* Toolbar: filtro por año + contador */}
       <Box display="flex" alignItems="center" justifyContent="space-between" gap={2} mb={2}>
         <Box display="flex" flexWrap="wrap" gap={1}>
-          {grupos.length > 1 && [...grupos.map(g => g.anio), 'todos'].map(a => (
+          {grupos.length > 1 && ['todos', ...grupos.map(g => g.anio).sort((a, b) => a - b)].map(a => (
             <Chip
               key={a}
               label={a === 'todos' ? 'Todos' : a}
@@ -313,6 +349,11 @@ export default function ExpensasTab({
         onClose={() => setGastosDrawerOpen(false)}
         onGastosChange={syncPeriodoGastos}
         onLiquidacionChange={onLiquidacionChange}
+        onPeriodosChange={recargarPeriodos}
+        periodos={periodos}
+        modoSeleccion={modoNuevoGasto}
+        onSeleccionarPeriodo={setSelectedPeriodo}
+        onPeriodoCreado={handlePeriodoCreadoDesdeGasto}
       />
 
       <CerrarPeriodoDrawer

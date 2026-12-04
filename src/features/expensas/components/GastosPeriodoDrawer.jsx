@@ -37,9 +37,16 @@ import AddIcon from '@mui/icons-material/Add'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
 import ForwardToInboxIcon from '@mui/icons-material/ForwardToInbox'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
-import { createGasto, deleteGasto, getDepartamentosConCoeficiente, getExpensasDepartamento, getGastosByPeriodo, guardarLiquidacionPeriodo, updateGasto } from '../services/expensas'
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import RepeatIcon from '@mui/icons-material/Repeat'
+import { useAuth } from '../../auth/AuthContext.jsx'
+import { periodoOVirtual, vencimientoSugerido } from '../utils/periodos'
+import { actualizarGasto, cargarGastosPeriodo, createPeriodo, eliminarGasto, getDepartamentosConCoeficiente, getExpensasDepartamento, getGastosByPeriodo, guardarLiquidacionPeriodo } from '../services/expensas'
 import { enviarLiquidacionEmail } from '../../portal/services/portal'
 import { calcLiquidacion } from '../../../shared/utils/calcLiquidacion'
+import { claveMes, resumenRecurrencia } from '../utils/recurrencia'
+import RecurrenciaPicker from './RecurrenciaPicker.jsx'
+import CargarGastosIAPanel from './CargarGastosIAPanel.jsx'
 
 const MESES_LABEL = [
   'Enero','Febrero','Marzo','Abril','Mayo','Junio',
@@ -81,7 +88,19 @@ function fmt(value) {
 // El cierre de período y el registro de pagos viven fuera de este drawer
 // (grilla de períodos y pestaña Liquidaciones, respectivamente).
 // periodo: { id, mes, anio, estado, consorcio_id }
-export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, onGastosChange, onLiquidacionChange }) {
+// onPeriodosChange: se llama cuando un gasto recurrente creó o modificó otros períodos.
+// periodos: períodos conocidos (de este u otros consorcios); se usan para bloquear los
+// cerrados en la selección de un gasto recurrente.
+// modoSeleccion + onSeleccionarPeriodo + onPeriodoCreado: modo "Nuevo gasto" — el período
+// se elige con dos selects (mes y año). Si no existe, periodo llega "virtual" (id null,
+// ver utils/periodos.js) y se crea al guardar el primer gasto o al procesar con IA.
+export default function GastosPeriodoDrawer({
+  open, periodo, subtitle, onClose, onGastosChange, onLiquidacionChange, onPeriodosChange, periodos = [],
+  modoSeleccion = false, onSeleccionarPeriodo, onPeriodoCreado,
+}) {
+  const { clienteId, user } = useAuth()
+  const periodoNuevo = Boolean(periodo && !periodo.id)
+  const [vencimientoNuevo, setVencimientoNuevo] = useState('')
   const [gastosPeriodo, setGastosPeriodo] = useState([])
   const [departamentosPeriodo, setDepartamentosPeriodo] = useState([])
   const [loadingGastos, setLoadingGastos] = useState(false)
@@ -93,6 +112,13 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
   const [savingGasto, setSavingGasto] = useState(false)
   const [gastoFormError, setGastoFormError] = useState(null)
   const [formCollapsed, setFormCollapsed] = useState(false)
+  const [recurrencia, setRecurrencia] = useState(null) // null | [{ mes, anio }] (solo en alta)
+
+  // Gastos recurrentes: "solo este mes" / "este y los siguientes" al editar o eliminar
+  const [confirmGrupo, setConfirmGrupo] = useState(null) // { accion: 'editar' | 'eliminar', gasto }
+  const [procesandoGrupo, setProcesandoGrupo] = useState(false)
+  const [aviso, setAviso] = useState(null)
+  const [iaOpen, setIaOpen] = useState(false)
 
   // Liquidación (guardado de montos por departamento, sin grilla acá)
   const [liquidacionGuardada, setLiquidacionGuardada] = useState(false)
@@ -114,15 +140,20 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
     setEditingGasto(null)
     setFormCollapsed(false)
     setGastoForm(GASTO_VACIO)
+    setRecurrencia(null)
+    setConfirmGrupo(null)
+    setAviso(null)
+    setIaOpen(false)
     setGastosCambiados(false)
     setConfirmEnviarEmail(false)
     setEmailError(null)
     setEmailResult(null)
+    setVencimientoNuevo(periodo.id ? '' : vencimientoSugerido(periodos, periodo.consorcio_id, periodo.mes, periodo.anio))
     setLoadingGastos(true)
     Promise.all([
-      getGastosByPeriodo(periodo.id),
+      periodo.id ? getGastosByPeriodo(periodo.id) : [],
       getDepartamentosConCoeficiente(periodo.consorcio_id),
-      getExpensasDepartamento(periodo.id),
+      periodo.id ? getExpensasDepartamento(periodo.id) : [],
     ])
       .then(([gastos, deptos, expDep]) => {
         setGastosPeriodo(gastos)
@@ -132,13 +163,37 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
       })
       .catch(err => setGastosError(err.message))
       .finally(() => setLoadingGastos(false))
+    // Se identifica por consorcio + mes + año (no por id): cuando un período virtual se
+    // crea al guardar el primer gasto, el drawer no se recarga ni pierde lo que muestra.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, periodo?.id])
+  }, [open, periodo?.consorcio_id, periodo?.anio, periodo?.mes])
 
-  function syncGastos(updatedGastos) {
+  function syncGastos(updatedGastos, periodoId = periodo.id) {
     setGastosPeriodo(updatedGastos)
-    onGastosChange?.(periodo.id, updatedGastos)
+    onGastosChange?.(periodoId, updatedGastos)
     if (liquidacionGuardada) setGastosCambiados(true)
+  }
+
+  // Devuelve el período real; si es virtual lo crea (con el vencimiento elegido).
+  async function asegurarPeriodo() {
+    if (periodo.id) return periodo
+    if (!vencimientoNuevo) throw new Error('Completá la fecha de vencimiento del período nuevo.')
+    try {
+      const creado = await createPeriodo({
+        consorcio_id: periodo.consorcio_id, mes: periodo.mes, anio: periodo.anio,
+        cliente_id: clienteId, usuario_id: user.id, fecha_vencimiento: vencimientoNuevo,
+      })
+      onPeriodoCreado?.(creado)
+      return creado
+    } catch (err) {
+      if (err.code === '23505') throw new Error('Ese período se acaba de crear desde otra pantalla. Volvé a elegirlo.')
+      throw err
+    }
+  }
+
+  // Cambio de mes o año en el modo "Nuevo gasto"
+  function seleccionarMesAnio(mes, anio) {
+    onSeleccionarPeriodo?.(periodoOVirtual(periodos, periodo?.consorcio_id, mes, anio))
   }
 
   // ── Formulario de gasto (alta / edición, siempre visible) ───────────────
@@ -146,7 +201,20 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
   function resetGastoForm() {
     setEditingGasto(null)
     setGastoForm({ ...GASTO_VACIO, departamentos_ids: departamentosPeriodo.filter(d => d.activo !== false).map(d => d.id) })
+    setRecurrencia(null)
     setGastoFormError(null)
+  }
+
+  // Resultado de cargar_gastos_periodo (alta manual o con IA)
+  function aplicarResultadoCarga(res, { desdeIA = false, periodoId } = {}) {
+    syncGastos([...gastosPeriodo, ...(res.gastos ?? [])], periodoId ?? periodo.id)
+    const n = res.gastos?.length ?? 0
+    const partes = []
+    if (desdeIA) partes.push(`Se agregaron ${n} gasto${n === 1 ? '' : 's'}.`)
+    const resumen = resumenRecurrencia(res)
+    if (resumen) partes.push(resumen)
+    setAviso(partes.length ? partes.join(' ') : null)
+    if (res.gastos_otros_periodos || res.periodos_creados?.length) onPeriodosChange?.()
   }
 
   function startEditGasto(gasto) {
@@ -171,19 +239,29 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
   }
 
   async function handleGastoSubmit() {
-    if (!gastoForm.nombre.trim() || !gastoForm.monto) return
+    if (!gastoForm.nombre.trim() || !(Number(gastoForm.monto) > 0)) {
+      setGastoFormError('Completá la descripción y un monto mayor a cero.')
+      return
+    }
+    if (!editingGasto && recurrencia && recurrencia.length === 0) {
+      setGastoFormError('Elegí al menos un período para el gasto recurrente, o desactivalo.')
+      return
+    }
+    if (editingGasto?.grupo_recurrente) {
+      setConfirmGrupo({ accion: 'editar', gasto: editingGasto })
+      return
+    }
+    if (editingGasto) {
+      await guardarEdicion(false)
+      return
+    }
     setSavingGasto(true)
     setGastoFormError(null)
+    setAviso(null)
     try {
-      let updatedGastos
-      if (editingGasto) {
-        const updated = await updateGasto(editingGasto.id, gastoForm)
-        updatedGastos = gastosPeriodo.map(g => g.id === updated.id ? updated : g)
-      } else {
-        const created = await createGasto({ ...gastoForm, periodo_id: periodo.id })
-        updatedGastos = [...gastosPeriodo, created]
-      }
-      syncGastos(updatedGastos)
+      const per = await asegurarPeriodo()
+      const res = await cargarGastosPeriodo(per.id, [{ ...gastoForm, recurrencia }])
+      aplicarResultadoCarga(res, { periodoId: per.id })
       resetGastoForm()
     } catch (err) {
       setGastoFormError(err.message)
@@ -192,14 +270,57 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
     }
   }
 
-  async function handleDeleteGasto(gastoId) {
+  async function guardarEdicion(aplicarSiguientes) {
+    setSavingGasto(true)
+    setProcesandoGrupo(true)
+    setGastoFormError(null)
+    setAviso(null)
     try {
-      await deleteGasto(gastoId)
-      syncGastos(gastosPeriodo.filter(g => g.id !== gastoId))
-      if (editingGasto?.id === gastoId) resetGastoForm()
+      const { gasto, actualizados } = await actualizarGasto(editingGasto.id, gastoForm, aplicarSiguientes)
+      syncGastos(gastosPeriodo.map(g => g.id === gasto.id ? gasto : g))
+      if (actualizados) {
+        setAviso(`También se actualizó en ${actualizados} mes${actualizados === 1 ? '' : 'es'} siguiente${actualizados === 1 ? '' : 's'}.`)
+        onPeriodosChange?.()
+      }
+      resetGastoForm()
+    } catch (err) {
+      setGastoFormError(err.message)
+    } finally {
+      setSavingGasto(false)
+      setProcesandoGrupo(false)
+      setConfirmGrupo(null)
+    }
+  }
+
+  function handleDeleteGasto(gasto) {
+    if (gasto.grupo_recurrente) setConfirmGrupo({ accion: 'eliminar', gasto })
+    else eliminar(gasto, false)
+  }
+
+  async function eliminar(gasto, eliminarSiguientes) {
+    setProcesandoGrupo(true)
+    setGastosError(null)
+    setAviso(null)
+    try {
+      const res = await eliminarGasto(gasto.id, eliminarSiguientes)
+      syncGastos(gastosPeriodo.filter(g => g.id !== gasto.id))
+      if (editingGasto?.id === gasto.id) resetGastoForm()
+      const n = res?.eliminados_siguientes ?? 0
+      if (n) {
+        setAviso(`También se eliminó de ${n} mes${n === 1 ? '' : 'es'} siguiente${n === 1 ? '' : 's'}.`)
+        onPeriodosChange?.()
+      }
     } catch (err) {
       setGastosError(err.message)
+    } finally {
+      setProcesandoGrupo(false)
+      setConfirmGrupo(null)
     }
+  }
+
+  function handleConfirmGrupo(siguientes) {
+    if (confirmGrupo.accion === 'editar') guardarEdicion(siguientes)
+    else eliminar(confirmGrupo.gasto, siguientes)
   }
 
   // ── Guardar cambios (liquidación) ────────────────────────────────────────
@@ -236,6 +357,16 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
     }
   }
 
+  // Años del select de "Nuevo gasto": los que tienen períodos, más el anterior y los dos siguientes al actual
+  const anioActual = new Date().getFullYear()
+  const aniosSeleccionables = [...new Set([
+    ...periodos.filter(p => p.consorcio_id === periodo?.consorcio_id).map(p => p.anio),
+    anioActual - 1, anioActual, anioActual + 1, anioActual + 2,
+    ...(periodo ? [periodo.anio] : []),
+  ])].sort((a, b) => a - b)
+  const periodosCerrados = new Set(
+    periodos.filter(p => p.consorcio_id === periodo?.consorcio_id && p.estado === 'cerrado').map(claveMes)
+  )
   const deptoNumMap = Object.fromEntries(departamentosPeriodo.map(d => [d.id, d.numeracion]))
   // Unidades inactivas: no se les asigna un gasto nuevo por defecto ni aparecen
   // como opción en el selector, pero si ya tenían un gasto asignado de antes
@@ -261,6 +392,81 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
         <>
           <Box sx={{ p: 3, pb: 2, flexShrink: 0 }}>
             <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={2}>
+              {modoSeleccion ? (
+                <Box>
+                  <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: '#111827', mb: 0.25 }}>Nuevo gasto</Typography>
+                  {subtitle && (
+                    <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF', mb: 1.5 }}>{subtitle}</Typography>
+                  )}
+                  <Box display="flex" gap={1.5} alignItems="flex-end" flexWrap="wrap">
+                    <Box>
+                      <Typography sx={labelSx}>Mes</Typography>
+                      <FormControl size="small" sx={{ width: 160 }}>
+                        <Select
+                          value={periodo.mes}
+                          onChange={e => seleccionarMesAnio(e.target.value, periodo.anio)}
+                          disabled={savingGasto}
+                          sx={selectSx}
+                          MenuProps={{ PaperProps: { sx: { maxHeight: 320 } } }}
+                        >
+                          {MESES_LABEL.map((m, i) => (
+                            <MenuItem key={m} value={i + 1} sx={{ fontSize: '0.875rem' }}>{m}</MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                    </Box>
+                    <Box>
+                      <Typography sx={labelSx}>Año</Typography>
+                      <FormControl size="small" sx={{ width: 110 }}>
+                        <Select
+                          value={periodo.anio}
+                          onChange={e => seleccionarMesAnio(periodo.mes, e.target.value)}
+                          disabled={savingGasto}
+                          sx={selectSx}
+                        >
+                          {aniosSeleccionables.map(a => (
+                            <MenuItem key={a} value={a} sx={{ fontSize: '0.875rem' }}>{a}</MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                    </Box>
+                    {periodoNuevo ? (
+                      <Box>
+                        <Typography sx={labelSx}>Vencimiento</Typography>
+                        <TextField
+                          type="date"
+                          size="small"
+                          value={vencimientoNuevo}
+                          onChange={e => setVencimientoNuevo(e.target.value)}
+                          disabled={savingGasto}
+                          error={!vencimientoNuevo}
+                          sx={{ ...fieldSx, width: 170 }}
+                        />
+                      </Box>
+                    ) : (
+                      <Chip
+                        label={periodoAbierto ? 'Abierto' : 'Cerrado'}
+                        size="small"
+                        sx={{
+                          height: 22, mb: '7px', fontSize: '0.68rem', fontWeight: 700, border: 'none',
+                          bgcolor: periodoAbierto ? ACCENT_LIGHT : '#F1F5F9',
+                          color: periodoAbierto ? ACCENT : CLOSED_COLOR,
+                        }}
+                      />
+                    )}
+                  </Box>
+                  {periodoNuevo && (
+                    <Typography sx={{ fontSize: '0.74rem', color: '#6B7280', mt: 1 }}>
+                      {MESES_LABEL[periodo.mes - 1]} {periodo.anio} todavía no existe: se crea al agregar el primer gasto.
+                    </Typography>
+                  )}
+                  {!periodoNuevo && !periodoAbierto && (
+                    <Typography sx={{ fontSize: '0.74rem', color: '#6B7280', mt: 1 }}>
+                      Este período está cerrado: no se le pueden agregar gastos.
+                    </Typography>
+                  )}
+                </Box>
+              ) : (
               <Box>
                 <Box display="flex" alignItems="center" gap={1} mb={0.25}>
                   <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: '#111827' }}>
@@ -283,6 +489,7 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
                   </Typography>
                 )}
               </Box>
+              )}
               <IconButton size="small" onClick={onClose}><CloseIcon fontSize="small" /></IconButton>
             </Box>
 
@@ -291,6 +498,7 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
 
           <Box sx={{ flex: 1, overflowY: 'auto', px: 3, pb: 3 }}>
           {gastosError && <Alert severity="error" sx={{ mb: 2, borderRadius: '8px', fontSize: '0.82rem' }}>{gastosError}</Alert>}
+          {aviso && <Alert severity="success" onClose={() => setAviso(null)} sx={{ mb: 2, borderRadius: '8px', fontSize: '0.82rem' }}>{aviso}</Alert>}
 
           {loadingGastos ? (
             <Box display="flex" justifyContent="center" py={6}>
@@ -298,7 +506,19 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
             </Box>
           ) : (
             <>
-              {periodoAbierto && (
+              {periodoAbierto && iaOpen && (
+                <Box mb={3}>
+                  <CargarGastosIAPanel
+                    periodo={periodo}
+                    departamentos={departamentosPeriodo}
+                    asegurarPeriodo={asegurarPeriodo}
+                    onClose={() => setIaOpen(false)}
+                    onGuardado={(res, periodoId) => { aplicarResultadoCarga(res, { desdeIA: true, periodoId }); setIaOpen(false) }}
+                  />
+                </Box>
+              )}
+
+              {periodoAbierto && !iaOpen && (
                 <Box mb={3}>
                   <Box
                     display="flex"
@@ -310,13 +530,30 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
                     <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: ACCENT }}>
                       {editingGasto ? 'Editar gasto' : 'Nuevo gasto'}
                     </Typography>
-                    <ExpandMoreIcon
-                      sx={{
-                        fontSize: 18, color: ACCENT,
-                        transition: 'transform 0.2s ease',
-                        transform: formCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
-                      }}
-                    />
+                    <Box display="flex" alignItems="center" gap={1}>
+                      {!editingGasto && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<AutoAwesomeIcon sx={{ fontSize: 15 }} />}
+                          onClick={(e) => { e.stopPropagation(); setIaOpen(true) }}
+                          sx={{
+                            borderRadius: '8px', textTransform: 'none', fontWeight: 600, fontSize: '0.75rem',
+                            borderColor: ACCENT, color: ACCENT, py: 0.25,
+                            '&:hover': { borderColor: ACCENT, bgcolor: ACCENT_LIGHT },
+                          }}
+                        >
+                          Cargar con IA
+                        </Button>
+                      )}
+                      <ExpandMoreIcon
+                        sx={{
+                          fontSize: 18, color: ACCENT,
+                          transition: 'transform 0.2s ease',
+                          transform: formCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
+                        }}
+                      />
+                    </Box>
                   </Box>
 
                   <Collapse in={!formCollapsed}>
@@ -459,6 +696,27 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
                     </Box>
                   </Box>
 
+                  {editingGasto ? (
+                    editingGasto.grupo_recurrente && (
+                      <Box display="flex" alignItems="center" gap={0.75} mb={2}>
+                        <RepeatIcon sx={{ fontSize: 15, color: ACCENT }} />
+                        <Typography sx={{ fontSize: '0.75rem', color: '#6B7280' }}>
+                          Gasto recurrente: al guardar podés aplicar el cambio también a los meses siguientes.
+                        </Typography>
+                      </Box>
+                    )
+                  ) : (
+                    <Box mb={2}>
+                      <RecurrenciaPicker
+                        periodo={periodo}
+                        value={recurrencia}
+                        onChange={setRecurrencia}
+                        cerrados={periodosCerrados}
+                        disabled={savingGasto}
+                      />
+                    </Box>
+                  )}
+
                   <Box display="flex" gap={1.5}>
                     <Button
                       variant="contained"
@@ -538,15 +796,31 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
                                 <Typography sx={{ fontSize: '0.68rem', color: '#9CA3AF', textTransform: 'capitalize' }}>{g.categoria}</Typography>
                               </TableCell>
                               <TableCell sx={{ py: 1.25 }}>
-                                <Chip
-                                  label={g.tipo}
-                                  size="small"
-                                  sx={{
-                                    height: 20, fontSize: '0.65rem', fontWeight: 600, textTransform: 'capitalize', border: 'none',
-                                    bgcolor: g.tipo === 'ordinario' ? ACCENT_LIGHT : '#FEF3C7',
-                                    color: g.tipo === 'ordinario' ? ACCENT : '#B45309',
-                                  }}
-                                />
+                                <Box display="flex" flexWrap="wrap" gap={0.5}>
+                                  <Chip
+                                    label={g.tipo}
+                                    size="small"
+                                    sx={{
+                                      height: 20, fontSize: '0.65rem', fontWeight: 600, textTransform: 'capitalize', border: 'none',
+                                      bgcolor: g.tipo === 'ordinario' ? ACCENT_LIGHT : '#FEF3C7',
+                                      color: g.tipo === 'ordinario' ? ACCENT : '#B45309',
+                                    }}
+                                  />
+                                  {g.grupo_recurrente && (
+                                    <Tooltip title="Este gasto también está cargado en otros períodos" disableInteractive>
+                                      <Chip
+                                        label="RECURRENTE"
+                                        size="small"
+                                        icon={<RepeatIcon />}
+                                        sx={{
+                                          height: 20, fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.03em', border: 'none',
+                                          bgcolor: '#EFF6FF', color: '#1D4ED8',
+                                          '& .MuiChip-icon': { fontSize: 13, color: '#1D4ED8', ml: '5px', mr: '-3px' },
+                                        }}
+                                      />
+                                    </Tooltip>
+                                  )}
+                                </Box>
                               </TableCell>
                               <TableCell sx={{ py: 1.25 }}>
                                 {todosAsignados ? (
@@ -574,7 +848,7 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
                                   <IconButton size="small" onClick={() => startEditGasto(g)} sx={{ color: enEdicion ? ACCENT : '#9CA3AF', '&:hover': { color: ACCENT } }}>
                                     <EditIcon sx={{ fontSize: 15 }} />
                                   </IconButton>
-                                  <IconButton size="small" onClick={() => handleDeleteGasto(g.id)} sx={{ color: '#9CA3AF', '&:hover': { color: '#EF4444' } }}>
+                                  <IconButton size="small" onClick={() => handleDeleteGasto(g)} disabled={procesandoGrupo} sx={{ color: '#9CA3AF', '&:hover': { color: '#EF4444' } }}>
                                     <DeleteOutlineIcon sx={{ fontSize: 15 }} />
                                   </IconButton>
                                 </TableCell>
@@ -591,7 +865,7 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
           )}
           </Box>
 
-          {!loadingGastos && (gastosPeriodo.length > 0 || departamentosPeriodo.length > 0) && (
+          {periodo.id && !loadingGastos && (gastosPeriodo.length > 0 || departamentosPeriodo.length > 0) && (
             <Box sx={{ flexShrink: 0, borderTop: '1px solid #F3F4F6', px: 3, py: 2.5, bgcolor: 'white' }}>
               {gastosPeriodo.length > 0 && (
                 <Box display="flex" gap={3} justifyContent="flex-end" mb={departamentosPeriodo.length > 0 ? 2 : 0}>
@@ -698,6 +972,52 @@ export default function GastosPeriodoDrawer({ open, periodo, subtitle, onClose, 
           sx={{ bgcolor: ACCENT, borderRadius: '8px', textTransform: 'none', fontWeight: 600, boxShadow: 'none', '&:hover': { bgcolor: '#047857', boxShadow: 'none' } }}
         >
           {sendingEmail ? 'Enviando...' : 'Aceptar y enviar'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+
+    <Dialog
+      open={Boolean(confirmGrupo)}
+      onClose={() => !procesandoGrupo && setConfirmGrupo(null)}
+      maxWidth="xs"
+      fullWidth
+      PaperProps={{ sx: { borderRadius: '14px' } }}
+    >
+      <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700 }}>
+        {confirmGrupo?.accion === 'eliminar' ? 'Eliminar gasto recurrente' : 'Editar gasto recurrente'}
+      </DialogTitle>
+      <DialogContent>
+        <Typography sx={{ fontSize: '0.875rem', color: '#374151', lineHeight: 1.6 }}>
+          <strong>{confirmGrupo?.gasto?.nombre}</strong> se repite en otros meses.
+          ¿Querés {confirmGrupo?.accion === 'eliminar' ? 'eliminarlo' : 'aplicar el cambio'} solo en este mes o también en
+          los meses siguientes que estén abiertos?
+        </Typography>
+        {confirmGrupo?.accion === 'editar' && (
+          <Typography sx={{ fontSize: '0.75rem', color: '#9CA3AF', mt: 1.5 }}>
+            El comprobante no se copia: es propio de cada mes.
+          </Typography>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5, flexWrap: 'wrap', gap: 1 }}>
+        <Button onClick={() => setConfirmGrupo(null)} disabled={procesandoGrupo} sx={{ textTransform: 'none', borderRadius: '8px', color: '#6B7280', mr: 'auto' }}>
+          Cancelar
+        </Button>
+        <Button
+          variant="outlined"
+          onClick={() => handleConfirmGrupo(false)}
+          disabled={procesandoGrupo}
+          sx={{ textTransform: 'none', borderRadius: '8px', fontWeight: 600, borderColor: ACCENT, color: ACCENT }}
+        >
+          Solo este mes
+        </Button>
+        <Button
+          variant="contained"
+          onClick={() => handleConfirmGrupo(true)}
+          disabled={procesandoGrupo}
+          startIcon={procesandoGrupo ? <CircularProgress size={14} color="inherit" /> : null}
+          sx={{ bgcolor: confirmGrupo?.accion === 'eliminar' ? '#DC2626' : ACCENT, borderRadius: '8px', textTransform: 'none', fontWeight: 600, boxShadow: 'none', '&:hover': { bgcolor: confirmGrupo?.accion === 'eliminar' ? '#B91C1C' : '#047857', boxShadow: 'none' } }}
+        >
+          Este y los siguientes
         </Button>
       </DialogActions>
     </Dialog>

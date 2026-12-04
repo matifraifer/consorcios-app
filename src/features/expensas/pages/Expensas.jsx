@@ -702,6 +702,8 @@ export default function Expensas() {
         onClose={closeGastosDrawer}
         onGastosChange={syncPeriodoGastos}
         onPeriodoClosed={syncPeriodoClosed}
+        onPeriodosChange={() => getPeriodos(clienteId).then(setPeriodos).catch(() => {})}
+        periodos={periodos}
       />
 
       <Snackbar

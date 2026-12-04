@@ -104,6 +104,69 @@ export async function deleteGasto(id) {
   if (error) throw error
 }
 
+function gastoPayload({ nombre, monto, categoria, tipo, proveedor, comprobante, departamentos_ids }) {
+  return {
+    nombre, monto: Number(monto), categoria, tipo,
+    proveedor: proveedor || null,
+    comprobante: comprobante || null,
+    departamentos_ids: departamentos_ids?.length ? departamentos_ids : null,
+  }
+}
+
+// Alta en lote, con recurrencia opcional por gasto (RPC cargar_gastos_periodo, 0073).
+// gastos: [{ ...gasto, recurrencia: null | [{ mes, anio }] }] — meses posteriores en los que
+// también se carga. Devuelve { gastos (creados en este período), periodos_creados,
+// periodos_salteados, gastos_otros_periodos }
+export async function cargarGastosPeriodo(periodo_id, gastos) {
+  const { data, error } = await supabase.rpc('cargar_gastos_periodo', {
+    p_periodo_id: periodo_id,
+    p_gastos: gastos.map(g => ({
+      ...gastoPayload(g),
+      recurrencia: g.recurrencia?.length ? { periodos: g.recurrencia.map(({ mes, anio }) => ({ mes, anio })) } : null,
+    })),
+  })
+  if (error) throw error
+  return data
+}
+
+// Edición; con aplicarSiguientes también actualiza los gastos del mismo grupo recurrente
+// en los períodos abiertos posteriores. Devuelve { gasto, actualizados }.
+export async function actualizarGasto(id, gasto, aplicarSiguientes = false) {
+  const { data, error } = await supabase.rpc('actualizar_gasto', {
+    p_gasto_id: id, p_datos: gastoPayload(gasto), p_aplicar_siguientes: aplicarSiguientes,
+  })
+  if (error) throw error
+  return data
+}
+
+// Baja; con eliminarSiguientes también borra los del grupo en períodos abiertos posteriores.
+export async function eliminarGasto(id, eliminarSiguientes = false) {
+  const { data, error } = await supabase.rpc('eliminar_gasto', {
+    p_gasto_id: id, p_eliminar_siguientes: eliminarSiguientes,
+  })
+  if (error) throw error
+  return data
+}
+
+// Propuesta de gastos a partir de texto y/o comprobantes (Edge Function cargar-gastos-ia).
+// No guarda nada: devuelve { gastos: [...], observacion } para revisar.
+export async function proponerGastosIA(periodo_id, { texto, documentos }) {
+  const { data, error } = await supabase.functions.invoke('cargar-gastos-ia', {
+    body: { periodo_id, texto, documentos },
+  })
+  if (error) {
+    // En respuestas 4xx/5xx el mensaje de la función viene en el body, no en error.message
+    let message = error.message
+    try {
+      const body = await error.context?.json()
+      if (body?.error) message = body.error
+    } catch { /* body no JSON */ }
+    throw new Error(message)
+  }
+  if (data?.error) throw new Error(data.error)
+  return data.data
+}
+
 // ---- EXPENSAS DEPARTAMENTO ----
 
 export async function getDepartamentosConCoeficiente(consorcio_id) {
