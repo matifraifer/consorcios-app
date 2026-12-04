@@ -55,7 +55,7 @@ const FORM_EMPTY = {
   monto_base: '',
   deposito: '',
   interes_mora_diario: '',
-  comision_gestion: '',
+  comision_gestion: '10', // por defecto 10% en contratos nuevos (editable)
   tipo_actualizacion: '',
   plazo_actualizacion: '',
   observaciones: '',
