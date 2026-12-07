@@ -10,8 +10,10 @@ src/
   services/
     supabase.js                   # CRUD principal (consorcios, departamentos, propietarios, expensas, reclamos, CRM, MercadoLibre) + auth
   components/
-    Layout.jsx                    # Sidebar + Outlet
-    Sidebar.jsx                   # Colapsable, color activo #065F46, secciones: Gestión comercial / Base de datos / Gestión de contratos
+    Layout.jsx                    # Sidebar (desktop) o MobileBottomNav (< 600px) + Outlet
+    Sidebar.jsx                   # Colapsable, naranja #fb3c00; grupos y visibilidad por rol desde src/shared/navigation.js
+    MobileBottomNav.jsx           # Barra inferior mobile: 4 accesos por rol + "Más" (hoja inferior con los grupos del sidebar, Configuración, Ayuda, Cerrar sesión)
+  navigation.js                   # Fuente única de la navegación: grupos/ítems, rol que ve cada grupo, accesos mobile por rol (MOBILE_PRIMARY_PATHS). Sección nueva → agregarla acá
     ProtectedRoute.jsx
     PropiedadFormDrawer.jsx       # Alta/edición de propiedad + carga de fotos (Supabase Storage)
     PropiedadDetalleDrawer.jsx    # Detalle de propiedad

@@ -10,7 +10,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank'
 import CheckBoxIcon from '@mui/icons-material/CheckBox'
 import {
-  AVISO_MAX_ARCHIVOS, AVISO_MAX_BYTES, AVISO_MAX_CARACTERES, AVISO_TIPOS_PERMITIDOS, publicarAviso,
+  AVISO_MAX_ARCHIVOS, AVISO_MAX_BYTES, AVISO_MAX_CARACTERES, AVISO_TIPOS_PERMITIDOS, comprimirImagen, publicarAviso,
 } from '../services/avisos'
 import { BORDER, TEXT_PRIMARY, ACCENT, TEXT_MUTED, fieldSx, primaryButtonSx, secondaryButtonSx } from '../styles'
 
@@ -29,6 +29,7 @@ export default function NuevoAvisoDrawer({ open, onClose, onPublicado, consorcio
   const [canalWhatsapp, setCanalWhatsapp] = useState(true)
   const [canalEmail, setCanalEmail] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [comprimiendo, setComprimiendo] = useState(false)
   const [error, setError] = useState(null)
   const inputRef = useRef(null)
 
@@ -44,22 +45,28 @@ export default function NuevoAvisoDrawer({ open, onClose, onPublicado, consorcio
 
   const todosSeleccionados = consorcios.length > 0 && seleccionados.length === consorcios.length
 
-  function handleArchivos(e) {
-    const nuevos = Array.from(e.target.files ?? [])
+  async function handleArchivos(e) {
+    const elegidos = Array.from(e.target.files ?? [])
     e.target.value = ''
     setError(null)
-    for (const f of nuevos) {
+    for (const f of elegidos) {
       if (!AVISO_TIPOS_PERMITIDOS.includes(f.type)) {
         setError(`"${f.name}" no es un PDF ni una imagen (JPG, PNG o WEBP).`)
         return
       }
-      if (f.size > AVISO_MAX_BYTES) {
-        setError(`"${f.name}" supera los 5 MB.`)
-        return
-      }
     }
-    if (archivos.length + nuevos.length > AVISO_MAX_ARCHIVOS) {
+    if (archivos.length + elegidos.length > AVISO_MAX_ARCHIVOS) {
       setError(`Podés adjuntar hasta ${AVISO_MAX_ARCHIVOS} archivos.`)
+      return
+    }
+    // Las fotos se comprimen antes de validar el tamaño: una foto de celular
+    // de más de 5 MB suele quedar muy por debajo después de achicarla.
+    setComprimiendo(true)
+    const nuevos = await Promise.all(elegidos.map(comprimirImagen))
+    setComprimiendo(false)
+    const grande = nuevos.find(f => f.size > AVISO_MAX_BYTES)
+    if (grande) {
+      setError(`"${grande.name}" supera los 5 MB.`)
       return
     }
     setArchivos(prev => [...prev, ...nuevos])
@@ -202,12 +209,12 @@ export default function NuevoAvisoDrawer({ open, onClose, onPublicado, consorcio
             onChange={handleArchivos}
           />
           <Button
-            startIcon={<AttachFileIcon />}
+            startIcon={comprimiendo ? <CircularProgress size={14} color="inherit" /> : <AttachFileIcon />}
             onClick={() => inputRef.current?.click()}
-            disabled={archivos.length >= AVISO_MAX_ARCHIVOS}
+            disabled={comprimiendo || archivos.length >= AVISO_MAX_ARCHIVOS}
             sx={secondaryButtonSx}
           >
-            Adjuntar archivos
+            {comprimiendo ? 'Procesando...' : 'Adjuntar archivos'}
           </Button>
         </Box>
 
@@ -238,7 +245,7 @@ export default function NuevoAvisoDrawer({ open, onClose, onPublicado, consorcio
           <Button
             type="submit"
             variant="contained"
-            disabled={saving}
+            disabled={saving || comprimiendo}
             startIcon={saving ? <CircularProgress size={14} color="inherit" /> : null}
             sx={primaryButtonSx}
           >

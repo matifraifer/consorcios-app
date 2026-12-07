@@ -80,22 +80,25 @@ export default function ConsorcioDetalle() {
       </Box>
 
       {/* Header */}
-      <Box display="flex" alignItems="flex-end" justifyContent="space-between" mb={4}>
+      {/* En mobile el título y los botones se apilan (si no, los botones desbordan la pantalla) */}
+      <Box display="flex" alignItems={{ xs: 'stretch', sm: 'flex-end' }} flexDirection={{ xs: 'column', sm: 'row' }} justifyContent="space-between" gap={2} mb={{ xs: 3, sm: 4 }}>
         <Box>
           <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase', color: ACCENT, mb: 0.5 }}>
             Consorcio
           </Typography>
-          <Typography sx={{ fontSize: '1.6rem', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
+          <Typography sx={{ fontSize: { xs: '1.3rem', sm: '1.6rem' }, fontWeight: 800, color: '#0F172A', wordBreak: 'break-word', letterSpacing: '-0.02em', lineHeight: 1.2 }}>
             {consorcio?.nombre}
           </Typography>
         </Box>
         {/* Acá cada pestaña renderiza sus botones (TabActions) */}
-        <Box ref={setActionsEl} display="flex" gap={1.5} />
+        <Box ref={setActionsEl} display="flex" flexWrap="wrap" gap={{ xs: 1, sm: 1.5 }} justifyContent={{ xs: 'flex-start', sm: 'flex-end' }} />
       </Box>
 
       <Tabs
         value={tab}
         onChange={(_, v) => setTab(v)}
+        variant="scrollable"
+        scrollButtons={false}
         sx={{
           mb: 3,
           minHeight: 40,

@@ -13,7 +13,7 @@ import { BORDER, TEXT_PRIMARY, ACCENT, SURFACE_SUNKEN, TEXT_MUTED, chipSx, prima
 
 const ESTADO_ENVIO = {
   enviado: { label: 'Enviado', tono: 'success' },
-  error: { label: 'Error', tono: 'error' },
+  error: { label: 'No enviado', tono: 'error' },
   pendiente: { label: 'Pendiente', tono: 'warning' },
 }
 
@@ -205,8 +205,8 @@ export default function AvisoDetalleDrawer({ avisoId, onClose, onCambio }) {
                 <Box display="flex" gap={2} mb={1.5} flexWrap="wrap">
                   {['whatsapp', 'email'].filter(c => resumen[c].total > 0).map(c => (
                     <Typography key={c} sx={{ fontSize: '0.78rem', color: TEXT_PRIMARY }}>
-                      <b>{c === 'whatsapp' ? 'WhatsApp' : 'Email'}:</b> {resumen[c].enviados}/{resumen[c].total} enviados
-                      {resumen[c].errores > 0 && `, ${resumen[c].errores} con error`}
+                      <b>{c === 'whatsapp' ? 'WhatsApp' : 'Email'}:</b> {resumen[c].enviados} de {resumen[c].total} enviados
+                      {resumen[c].errores > 0 && `, ${resumen[c].errores} no enviado${resumen[c].errores !== 1 ? 's' : ''}`}
                       {resumen[c].pendientes > 0 && `, ${resumen[c].pendientes} pendientes`}
                     </Typography>
                   ))}

@@ -75,7 +75,8 @@ const AVISOS_DIAS_RECIENTES = 30
 
 const fieldSx = {
   '& .MuiOutlinedInput-root': {
-    borderRadius: '12px', fontSize: '0.875rem',
+    // 16px en mobile: Safari iOS hace zoom al enfocar inputs con fuente menor a 16px.
+    borderRadius: '12px', fontSize: { xs: '1rem', sm: '0.875rem' },
     '& fieldset': { borderColor: BORDER_STRONG, borderWidth: '1.5px' },
     '&:hover fieldset': { borderColor: BORDER_STRONG },
     '&.Mui-focused fieldset': { borderColor: ORANGE, borderWidth: '1.5px' },
@@ -669,17 +670,64 @@ function AlquilerSection({ contratos, indices, clienteConfig, getFirmaUrl, onErr
   ))
 }
 
+function AdjuntoVisor({ archivo, onClose }) {
+  const isMobile = useMediaQuery('(max-width:600px)')
+  const esPdf = archivo?.mime_type === 'application/pdf'
+
+  return (
+    <Dialog
+      open={Boolean(archivo)}
+      onClose={onClose}
+      fullScreen={isMobile}
+      maxWidth="md"
+      fullWidth
+      slotProps={{ paper: { sx: { borderRadius: isMobile ? 0 : '16px', height: isMobile ? '100%' : '85vh' } } }}
+    >
+      {archivo && (
+        <Box display="flex" flexDirection="column" height="100%">
+          <Box display="flex" alignItems="center" gap={1} sx={{ px: 2, py: 1.25, borderBottom: `1px solid ${BORDER}` }}>
+            <Typography sx={{ fontSize: '0.85rem', fontWeight: 700, color: GREEN_900, flex: 1, minWidth: 0 }} noWrap>
+              {archivo.nombre}
+            </Typography>
+            {/* El atributo download no aplica entre dominios: el parámetro
+                download de Storage hace que responda como attachment. */}
+            <Button
+              component="a" size="small"
+              href={`${archivo.url}&download=${encodeURIComponent(archivo.nombre)}`}
+              startIcon={<DownloadOutlinedIcon sx={{ fontSize: 15 }} />}
+              sx={{ textTransform: 'none', fontSize: '0.75rem', fontWeight: 600, color: ORANGE, borderRadius: '9999px', flexShrink: 0 }}
+            >
+              Descargar
+            </Button>
+            <IconButton size="small" onClick={onClose}><CloseIcon sx={{ fontSize: 18, color: TEXT_MUTED }} /></IconButton>
+          </Box>
+          <Box flex={1} minHeight={0} sx={{ bgcolor: SURFACE_SUNKEN, overflow: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {esPdf ? (
+              <Box component="iframe" src={archivo.url} title={archivo.nombre} sx={{ width: '100%', height: '100%', border: 0 }} />
+            ) : (
+              <Box component="img" src={archivo.url} alt={archivo.nombre} sx={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+            )}
+          </Box>
+        </Box>
+      )}
+    </Dialog>
+  )
+}
+
 function AvisoItem({ aviso, getAdjuntoUrl, onError, last }) {
   const [descargando, setDescargando] = useState(null)
+  const [visor, setVisor] = useState(null) // { url, nombre, mime_type }
 
-  async function handleDescargar(adj) {
+  // Se abre en un visor dentro del portal (no window.open: Safari bloquea
+  // las pestañas nuevas que se abren después de un await).
+  async function handleVer(adj) {
     setDescargando(adj.id)
     try {
       const url = await getAdjuntoUrl(adj.id)
-      if (url) window.open(url, '_blank', 'noopener')
+      if (url) setVisor({ url, nombre: adj.nombre, mime_type: adj.mime_type })
     } catch (err) {
-      logPortalError('portal_vecino', 'descargar_adjunto_aviso', err, { adjuntoId: adj.id })
-      onError('No pudimos descargar el archivo. Intentá de nuevo.')
+      logPortalError('portal_vecino', 'ver_adjunto_aviso', err, { adjuntoId: adj.id })
+      onError('No pudimos abrir el archivo. Intentá de nuevo.')
     } finally {
       setDescargando(null)
     }
@@ -687,6 +735,7 @@ function AvisoItem({ aviso, getAdjuntoUrl, onError, last }) {
 
   return (
     <Box sx={{ py: 2, borderBottom: last ? 'none' : `1px solid ${BORDER}` }}>
+      <AdjuntoVisor archivo={visor} onClose={() => setVisor(null)} />
       <Box display="flex" justifyContent="space-between" alignItems="center" gap={1} mb={0.75} flexWrap="wrap">
         <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: ORANGE, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
           {(aviso.consorcios ?? []).join(' · ')}
@@ -704,7 +753,7 @@ function AvisoItem({ aviso, getAdjuntoUrl, onError, last }) {
             <Button
               key={adj.id}
               size="small"
-              onClick={() => handleDescargar(adj)}
+              onClick={() => handleVer(adj)}
               disabled={descargando === adj.id}
               startIcon={descargando === adj.id ? <CircularProgress size={12} color="inherit" /> : <AttachFileIcon sx={{ fontSize: 15 }} />}
               sx={{
@@ -1066,6 +1115,7 @@ function PortalVecinoInner() {
 
                     <TextField
                       fullWidth size="small" label="DNI" autoComplete="off"
+                      slotProps={{ htmlInput: { inputMode: 'numeric' } }}
                       value={dni} onChange={e => setDni(e.target.value)}
                       sx={{ ...fieldSx, mb: 3 }}
                     />

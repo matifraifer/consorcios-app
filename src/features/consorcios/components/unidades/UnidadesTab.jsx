@@ -3,7 +3,10 @@ import {
   Box, Typography, Button, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper,
   CircularProgress, TextField, IconButton, Snackbar, Chip, InputAdornment, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions, FormControlLabel, Checkbox,
+  Menu, MenuItem, ListItemIcon, ListItemText, useMediaQuery,
 } from '@mui/material'
+import { useTheme } from '@mui/material/styles'
+import MoreVertIcon from '@mui/icons-material/MoreVert'
 import AddIcon from '@mui/icons-material/Add'
 import UploadFileIcon from '@mui/icons-material/UploadFile'
 import SearchIcon from '@mui/icons-material/Search'
@@ -22,10 +25,21 @@ import {
   ACCENT, dangerBtnSx, headerOutlinedBtnSx, headerPrimaryBtnSx, searchFieldSx, tablePaperSx, thSx, unidadChipSx,
 } from '../../styles'
 
+// Columnas Inquilino y Coeficiente: ocultas en mobile (< 600px)
+const soloDesktopSx = { display: { xs: 'none', sm: 'table-cell' } }
 const iconBtnSx = { color: '#9CA3AF', '&:hover': { color: ACCENT } }
 
 export default function UnidadesTab({ consorcioId, nombreConsorcio, departamentos, onRecargarDepartamentos, notify, actionsContainer }) {
   const [busqueda, setBusqueda] = useState('')
+  // Mobile: acciones de la fila en un menú (⋮)
+  const [menuAcciones, setMenuAcciones] = useState(null) // { anchorEl, depto }
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
+  function accion(fn) {
+    const d = menuAcciones?.depto
+    setMenuAcciones(null)
+    if (d) fn(d)
+  }
   const [mostrarInactivas, setMostrarInactivas] = useState(false)
 
   const [formOpen, setFormOpen] = useState(false)
@@ -172,7 +186,7 @@ export default function UnidadesTab({ consorcioId, nombreConsorcio, departamento
             <TableHead>
               <TableRow sx={{ bgcolor: '#F9FAFB' }}>
                 {['Unidad', 'Propietario', 'Inquilino', 'Coeficiente', ''].map(h => (
-                  <TableCell key={h} sx={thSx}>{h}</TableCell>
+                  <TableCell key={h} sx={{ ...thSx, ...(['Inquilino', 'Coeficiente'].includes(h) && soloDesktopSx) }}>{h}</TableCell>
                 ))}
               </TableRow>
             </TableHead>
@@ -213,17 +227,27 @@ export default function UnidadesTab({ consorcioId, nombreConsorcio, departamento
                         {d.propietario_apellido ? `${d.propietario_apellido}, ${d.propietario_nombre}` : <span style={{ color: '#D1D5DB', fontWeight: 400 }}>—</span>}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ py: 1.5 }}>
+                    <TableCell sx={{ py: 1.5, ...soloDesktopSx }}>
                       <Typography sx={{ fontSize: '0.82rem', color: '#6B7280' }}>
                         {d.inquilino || <span style={{ color: '#D1D5DB' }}>—</span>}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ py: 1.5 }}>
+                    <TableCell sx={{ py: 1.5, ...soloDesktopSx }}>
                       <Typography sx={{ fontSize: '0.82rem', color: '#6B7280' }}>
                         {d.coeficiente != null ? `${d.coeficiente}%` : <span style={{ color: '#D1D5DB' }}>—</span>}
                       </Typography>
                     </TableCell>
                     <TableCell sx={{ py: 1.5 }} align="right">
+                      {isMobile ? (
+                        <IconButton
+                          size="small"
+                          aria-label={`Acciones de la unidad ${d.numeracion}`}
+                          onClick={e => setMenuAcciones({ anchorEl: e.currentTarget, depto: d })}
+                          sx={iconBtnSx}
+                        >
+                          {reenviandoId === d.id ? <CircularProgress size={16} /> : <MoreVertIcon sx={{ fontSize: 19 }} />}
+                        </IconButton>
+                      ) : (<>
                       <Tooltip title="Copiar link de consulta de deuda">
                         <IconButton size="small" onClick={() => handleCopiarLink(d)} sx={iconBtnSx}>
                           <ContentCopyIcon sx={{ fontSize: 15 }} />
@@ -259,6 +283,7 @@ export default function UnidadesTab({ consorcioId, nombreConsorcio, departamento
                           </IconButton>
                         </Tooltip>
                       )}
+                      </>)}
                     </TableCell>
                   </TableRow>
                 ))
@@ -275,6 +300,44 @@ export default function UnidadesTab({ consorcioId, nombreConsorcio, departamento
         onClose={() => setImportOpen(false)}
         onImported={onRecargarDepartamentos}
       />
+
+      <Menu
+        anchorEl={menuAcciones?.anchorEl}
+        open={Boolean(menuAcciones)}
+        onClose={() => setMenuAcciones(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: { borderRadius: '8px', minWidth: 220 } } }}
+      >
+        <MenuItem onClick={() => accion(handleCopiarLink)}>
+          <ListItemIcon><ContentCopyIcon sx={{ fontSize: 18 }} /></ListItemIcon>
+          <ListItemText slotProps={{ primary: { sx: { fontSize: '0.85rem' } } }}>Copiar link de consulta</ListItemText>
+        </MenuItem>
+        <MenuItem onClick={() => accion(handleReenviarEmail)} disabled={!menuAcciones?.depto?.email}>
+          <ListItemIcon><ForwardToInboxIcon sx={{ fontSize: 18 }} /></ListItemIcon>
+          <ListItemText
+            slotProps={{ primary: { sx: { fontSize: '0.85rem' } }, secondary: { sx: { fontSize: '0.72rem' } } }}
+            secondary={menuAcciones?.depto?.email ? null : 'La unidad no tiene email'}
+          >
+            Reenviar link por email
+          </ListItemText>
+        </MenuItem>
+        <MenuItem onClick={() => accion(openEdit)}>
+          <ListItemIcon><EditIcon sx={{ fontSize: 18 }} /></ListItemIcon>
+          <ListItemText slotProps={{ primary: { sx: { fontSize: '0.85rem' } } }}>Editar</ListItemText>
+        </MenuItem>
+        {menuAcciones?.depto?.activo === false ? (
+          <MenuItem onClick={() => accion(handleReactivar)}>
+            <ListItemIcon><RestoreIcon sx={{ fontSize: 18 }} /></ListItemIcon>
+            <ListItemText slotProps={{ primary: { sx: { fontSize: '0.85rem' } } }}>Reactivar</ListItemText>
+          </MenuItem>
+        ) : (
+          <MenuItem onClick={() => accion(setConfirmEliminar)} sx={{ color: '#DC2626' }}>
+            <ListItemIcon><DeleteOutlineIcon sx={{ fontSize: 18, color: '#DC2626' }} /></ListItemIcon>
+            <ListItemText slotProps={{ primary: { sx: { fontSize: '0.85rem' } } }}>Eliminar</ListItemText>
+          </MenuItem>
+        )}
+      </Menu>
 
       <DepartamentoFormDrawer
         open={formOpen}

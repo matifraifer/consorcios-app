@@ -187,7 +187,7 @@ export default function Consorcios() {
                 <TableCell sx={{ fontWeight: 700, fontSize: '0.72rem', color: '#6B7280', letterSpacing: '0.05em', textTransform: 'uppercase', py: 1.5, borderBottom: '1px solid #E5E7EB' }}>
                   Consorcio
                 </TableCell>
-                <TableCell sx={{ fontWeight: 700, fontSize: '0.72rem', color: '#6B7280', letterSpacing: '0.05em', textTransform: 'uppercase', py: 1.5, borderBottom: '1px solid #E5E7EB' }}>
+                <TableCell sx={{ fontWeight: 700, fontSize: '0.72rem', color: '#6B7280', letterSpacing: '0.05em', textTransform: 'uppercase', py: 1.5, borderBottom: '1px solid #E5E7EB', display: { xs: 'none', sm: 'table-cell' } }}>
                   Administrador
                 </TableCell>
                 <TableCell sx={{ borderBottom: '1px solid #E5E7EB' }} />
@@ -226,7 +226,7 @@ export default function Consorcios() {
                         </Typography>
                       </Box>
                     </TableCell>
-                    <TableCell sx={{ py: 1.5 }}>
+                    <TableCell sx={{ py: 1.5, display: { xs: 'none', sm: 'table-cell' } }}>
                       <Typography sx={{ fontSize: '0.82rem', color: '#6B7280' }}>
                         {c.usuarios?.nombre_usuario ?? '—'}
                       </Typography>

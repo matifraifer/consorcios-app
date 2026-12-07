@@ -37,17 +37,6 @@ const ETAPA_COLORS = [
   { color: '#065F46', border: '#A7F3D0', bg: '#ECFDF5' },
 ]
 
-function saludo() {
-  const h = new Date().getHours()
-  if (h >= 5  && h < 12) return 'Buenos días'
-  if (h >= 12 && h < 20) return 'Buenas tardes'
-  return 'Buenas noches'
-}
-
-function fmtFecha() {
-  return new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })
-}
-
 function fmtMoney(value) {
   return `$${Number(value ?? 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
 }
@@ -75,8 +64,9 @@ function groupByTipo(arr) {
 function SectionHeader({ icon, title, right }) {
   return (
     <Box sx={{
-      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      mb: 2, pb: 1.5, borderBottom: '2px solid #F3F4F6',
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap',
+      mb: { xs: 1.25, sm: 2 }, pb: { xs: 1, sm: 1.5 },
+      borderBottom: { xs: '1px solid #F3F4F6', sm: '2px solid #F3F4F6' },
     }}>
       <Box display="flex" alignItems="center" gap={1}>
         {icon}
@@ -94,9 +84,9 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
   const navigate = useNavigate()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
-  const nombre = user?.nombre_usuario?.split(' ')[0] ?? ''
   const isAdmin = user?.rol?.toLowerCase() === 'admin'
   const isOperador = user?.rol?.toLowerCase() === 'operador'
+  const isConsorcio = user?.rol?.toLowerCase() === 'consorcio'
 
   const [copiedId, setCopiedId]     = useState(null)
   const [snackOpen, setSnackOpen]   = useState(false)
@@ -151,42 +141,42 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
     })
   }
 
-  const heroSection = (
-    <Box sx={{
-      display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between',
-      flexWrap: 'wrap', gap: 1.25, mb: 3,
-    }}>
-      <Box>
-        <Typography sx={{
-          fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.15em',
-          textTransform: 'uppercase', color: ACCENT, mb: 0.5,
-        }}>
-          {fmtFecha()}
-        </Typography>
-        <Typography sx={{
-          fontSize: { xs: '1.25rem', md: '1.5rem' },
-          fontWeight: 800, color: '#0F172A', lineHeight: 1.2, letterSpacing: '-0.02em',
-        }}>
-          {saludo()}{nombre ? `, ${nombre}` : ''}
-        </Typography>
+  // Mobile: consultas sin responder como aviso compacto arriba de todo
+  const consultasBanner = (
+    <Box
+      component="button"
+      type="button"
+      onClick={() => navigate('/consultas-web')}
+      sx={{
+        width: '100%', display: 'flex', alignItems: 'center', gap: 1.25, mb: 3,
+        px: 1.75, py: 1.25, borderRadius: '12px', cursor: 'pointer', textAlign: 'left', font: 'inherit',
+        bgcolor: consultasPendientes > 0 ? '#EFF6FF' : 'white',
+        border: `1px solid ${consultasPendientes > 0 ? '#BFDBFE' : '#E5E7EB'}`,
+        '&:active': { bgcolor: consultasPendientes > 0 ? '#DBEAFE' : '#F9FAFB' },
+        '&:focus-visible': { outline: '2px solid #1D4ED8', outlineOffset: 2 },
+      }}
+    >
+      <Box sx={{
+        width: 32, height: 32, borderRadius: '8px', flexShrink: 0,
+        bgcolor: consultasPendientes > 0 ? '#DBEAFE' : '#F9FAFB',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      }}>
+        <LanguageIcon sx={{ fontSize: 18, color: consultasPendientes > 0 ? '#1D4ED8' : '#9CA3AF' }} />
       </Box>
-
-      {active.length > 0 && (
-        <Box sx={{
-          display: 'inline-flex', alignItems: 'center', gap: 0.75,
-          px: 1.5, py: 0.6, bgcolor: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '20px',
-        }}>
-          <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: ACCENT, flexShrink: 0 }} />
-          <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: ACCENT, whiteSpace: 'nowrap' }}>
-            {active.length} seguimiento{active.length !== 1 ? 's' : ''} activo{active.length !== 1 ? 's' : ''}
-          </Typography>
-        </Box>
-      )}
+      <Typography sx={{ flex: 1, fontSize: '0.85rem', color: consultasPendientes > 0 ? '#1E3A8A' : '#6B7280' }}>
+        {consultasPendientes > 0 ? (
+          <>
+            <Box component="span" sx={{ fontWeight: 800, fontSize: '1rem', fontVariantNumeric: 'tabular-nums' }}>{consultasPendientes}</Box>
+            {` consulta${consultasPendientes !== 1 ? 's' : ''} web sin responder`}
+          </>
+        ) : 'No hay consultas web sin responder'}
+      </Typography>
+      <ArrowForwardIcon sx={{ fontSize: 16, color: consultasPendientes > 0 ? '#1D4ED8' : '#9CA3AF', flexShrink: 0 }} />
     </Box>
   )
 
   const consultasSection = (
-    <Box sx={{ mb: 4 }}>
+    <Box sx={{ mb: { xs: 3, sm: 4 } }}>
       <SectionHeader
         icon={<LanguageIcon sx={{ fontSize: 16, color: '#1D4ED8' }} />}
         title="Consultas Web"
@@ -260,15 +250,16 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
   )
 
   const expensasSection = isAdmin && resumenDeuda && (
-    <Box sx={{ mb: 4 }}>
+    <Box sx={{ mb: { xs: 3, sm: 4 } }}>
       <SectionHeader
         icon={<ReceiptLongIcon sx={{ fontSize: 16, color: '#F97316' }} />}
         title="Expensas por cobrar"
       />
 
-      <Box display="flex" gap={isMobile ? 1.25 : 2} flexWrap={isMobile ? 'nowrap' : 'wrap'}>
+      {/* Mobile: el monto arriba a lo ancho y los dos indicadores debajo */}
+      <Box display="flex" gap={isMobile ? 1.25 : 2} flexWrap="wrap">
         <Box sx={{
-          flex: isMobile ? '1 1 0' : '1 1 220px', bgcolor: 'white', minWidth: 0,
+          flex: isMobile ? '1 1 100%' : '1 1 220px', bgcolor: 'white', minWidth: 0,
           border: '1px solid #E5E7EB', borderTop: '3px solid #F97316',
           borderRadius: '12px', p: isMobile ? 1.75 : 3,
         }}>
@@ -276,7 +267,7 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
             Monto pendiente de cobro
           </Typography>
           <Typography sx={{
-            fontSize: { xs: '1.7rem', sm: '2.1rem' }, fontWeight: 800, color: '#0F172A',
+            fontSize: { xs: '1.4rem', sm: '2.1rem' }, fontWeight: 800, color: '#0F172A',
             lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums',
           }}>
             {fmtMoney(resumenDeuda.montoTotal)}
@@ -285,24 +276,24 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
 
         <Box sx={{
           flex: isMobile ? '1 1 0' : '1 1 160px', bgcolor: '#FFFBEB',
-          border: '1px solid #FDE68A', borderRadius: '12px', p: isMobile ? 1.75 : 3,
+          border: '1px solid #FDE68A', borderRadius: '12px', p: isMobile ? 1.5 : 3,
         }}>
           <Typography sx={{ fontSize: '0.6rem', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#B45309', opacity: 0.8, mb: 1.25 }}>
             Unidades con deuda
           </Typography>
-          <Typography sx={{ fontSize: { xs: '1.7rem', sm: '2.1rem' }, fontWeight: 800, color: '#B45309', lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}>
+          <Typography sx={{ fontSize: { xs: '1.15rem', sm: '2.1rem' }, fontWeight: 800, color: '#B45309', lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}>
             {resumenDeuda.deptosConDeuda}
           </Typography>
         </Box>
 
         <Box sx={{
           flex: isMobile ? '1 1 0' : '1 1 160px', bgcolor: '#ECFDF5',
-          border: '1px solid #A7F3D0', borderRadius: '12px', p: isMobile ? 1.75 : 3,
+          border: '1px solid #A7F3D0', borderRadius: '12px', p: isMobile ? 1.5 : 3,
         }}>
           <Typography sx={{ fontSize: '0.6rem', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: ACCENT, opacity: 0.8, mb: 1.25 }}>
             Unidades al día
           </Typography>
-          <Typography sx={{ fontSize: { xs: '1.7rem', sm: '2.1rem' }, fontWeight: 800, color: ACCENT, lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}>
+          <Typography sx={{ fontSize: { xs: '1.15rem', sm: '2.1rem' }, fontWeight: 800, color: ACCENT, lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums' }}>
             {resumenDeuda.deptosSinDeuda}
           </Typography>
         </Box>
@@ -317,7 +308,7 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
   )
 
   const propiedadesSection = isAdmin && (
-    <Box sx={{ mb: 4 }}>
+    <Box sx={{ mb: { xs: 3, sm: 4 } }}>
       <SectionHeader
         icon={<OtherHousesIcon sx={{ fontSize: 16, color: ACCENT }} />}
         title="Propiedades disponibles"
@@ -332,11 +323,11 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
             flex: isMobile ? '1 1 0' : '1 1 220px', bgcolor: 'white', minWidth: 0,
             border: '1px solid #E5E7EB', borderRadius: '12px', overflow: 'hidden',
           }}>
-            <Box sx={{ px: isMobile ? 1.75 : 3, pt: 2.5, pb: 2, borderBottom: tipos.length > 0 ? '1px solid #F3F4F6' : 'none' }}>
+            <Box sx={{ px: isMobile ? 1.75 : 3, pt: isMobile ? 1.75 : 2.5, pb: isMobile ? 1.5 : 2, borderBottom: tipos.length > 0 ? '1px solid #F3F4F6' : 'none' }}>
               <Box sx={{ display: 'inline-flex', px: 1.25, py: 0.35, bgcolor: bg, border: `1px solid ${border}`, borderRadius: '6px', mb: 1.25 }}>
                 <Typography sx={{ fontSize: '0.6rem', fontWeight: 700, color }}>{label}</Typography>
               </Box>
-              <Typography sx={{ fontSize: '2.4rem', fontWeight: 800, color: '#0F172A', lineHeight: 1, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums' }}>
+              <Typography sx={{ fontSize: { xs: '1.6rem', sm: '2.4rem' }, fontWeight: 800, color: '#0F172A', lineHeight: 1, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums' }}>
                 {props.length}
               </Typography>
               <Typography sx={{ fontSize: '0.65rem', color: '#9CA3AF', mt: 0.3 }}>
@@ -360,7 +351,7 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
   )
 
   const seguimientoSection = (
-    <Box sx={{ mb: 4 }}>
+    <Box sx={{ mb: { xs: 3, sm: 4 } }}>
       <SectionHeader
         icon={<GroupIcon sx={{ fontSize: 16, color: '#7C3AED' }} />}
         title="Seguimiento de contactos"
@@ -393,7 +384,28 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
         }
       />
 
-      {/* Etapas */}
+      {/* Etapas — mobile: lista compacta (punto de color, etapa, cantidad) */}
+      {isMobile ? (
+        <Box sx={{ bgcolor: 'white', border: '1px solid #E5E7EB', borderRadius: '12px', px: 1.75, py: 0.25 }}>
+          {kpiEtapas.map((etapa, i) => (
+            <Box key={etapa.id} sx={{
+              display: 'flex', alignItems: 'center', gap: 1.25, py: 1.1,
+              borderTop: i > 0 ? '1px solid #F3F4F6' : 'none',
+            }}>
+              <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: etapa.style.color, flexShrink: 0 }} />
+              <Typography noWrap sx={{ flex: 1, minWidth: 0, fontSize: '0.82rem', fontWeight: 500, color: '#374151' }}>
+                {etapa.nombre}
+              </Typography>
+              <Typography sx={{ fontSize: '1rem', fontWeight: 800, color: etapa.count > 0 ? etapa.style.color : '#D1D5DB', fontVariantNumeric: 'tabular-nums' }}>
+                {etapa.count}
+              </Typography>
+            </Box>
+          ))}
+          {kpiEtapas.length === 0 && (
+            <Typography sx={{ fontSize: '0.8rem', color: '#9CA3AF', py: 1.5 }}>No hay etapas configuradas.</Typography>
+          )}
+        </Box>
+      ) : (
       <Box display="flex" gap={1.5} mb={2} flexWrap="wrap">
         {kpiEtapas.map(etapa => (
           <Box key={etapa.id} sx={{
@@ -414,6 +426,7 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
           </Box>
         ))}
       </Box>
+      )}
 
       {/* Por agente — oculto en mobile */}
       {!isMobile && porUsuario.length > 0 && (
@@ -456,7 +469,7 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
   )
 
   const visitasSection = (
-    <Box sx={{ mb: 4 }}>
+    <Box sx={{ mb: { xs: 3, sm: 4 } }}>
       <SectionHeader
         icon={<CalendarTodayIcon sx={{ fontSize: 15, color: '#6B7280' }} />}
         title="Próximas visitas"
@@ -554,11 +567,11 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
 
   return (
     <Box sx={{ pb: 6 }}>
-      {heroSection}
+      {isMobile && consultasBanner}
 
       <RecordatoriosAgenda />
 
-      {alquileresKpis && !isOperador && (
+      {alquileresKpis && !isOperador && !isConsorcio && (
         <AlquileresKPIs
           vencidoTotal={alquileresKpis.vencidoTotal}
           corrienteTotal={alquileresKpis.corrienteTotal}
@@ -570,7 +583,6 @@ export default function CRMSection({ prospectos, etapas, visitas, consultasPendi
         <>
           {visitasSection}
           {expensasSection}
-          {consultasSection}
           {seguimientoSection}
           {propiedadesSection}
         </>

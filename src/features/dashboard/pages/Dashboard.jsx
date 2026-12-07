@@ -9,9 +9,12 @@ import DashboardFiltros from '../components/DashboardFiltros.jsx'
 import DashboardKPIs from '../components/DashboardKPIs.jsx'
 import DeudaPorConsorcioTable from '../components/DeudaPorConsorcioTable.jsx'
 import CRMSection from '../components/CRMSection.jsx'
+import ConsorcioHome from '../components/ConsorcioHome.jsx'
 
 export default function Dashboard() {
-  const { clienteId } = useAuth()
+  const { clienteId, user } = useAuth()
+  // Rol consorcio: home propio (expensas por cobrar por consorcio + períodos abiertos)
+  const isConsorcio = user?.rol?.toLowerCase() === 'consorcio'
 
   const [allItems, setAllItems] = useState([])
   const [totalDeptosActivos, setTotalDeptosActivos] = useState(0)
@@ -98,7 +101,7 @@ export default function Dashboard() {
   const resumenDeuda = useMemo(() => {
     const activeItems = allItems.filter(i => i.departamentos?.activo !== false)
     const deudoresIds = new Set(activeItems.map(i => i.departamento_id))
-    const montoTotal = activeItems.reduce((s, i) => s + i.saldo, 0)
+    const montoTotal = activeItems.reduce((s, i) => s + i.saldo + (i.interes || 0), 0) // capital + interés de mora, igual que Liquidaciones
     const deptosConDeuda = deudoresIds.size
     return {
       montoTotal,
@@ -118,7 +121,7 @@ export default function Dashboard() {
       if (!mes || !anio) return
       const key = `${anio}-${mes}`
       if (!map.has(key)) map.set(key, { key, mes, anio, monto: 0 })
-      map.get(key).monto += item.saldo
+      map.get(key).monto += item.saldo + (item.interes || 0)
     })
     return Array.from(map.values())
       .sort((a, b) => a.anio - b.anio || a.mes - b.mes)
@@ -214,6 +217,10 @@ export default function Dashboard() {
 
   if (loading) return <Box display="flex" justifyContent="center" mt={4}><CircularProgress /></Box>
   if (error) return <Alert severity="error">{error}</Alert>
+
+  if (isConsorcio) {
+    return <ConsorcioHome items={allItems} resumenDeuda={resumenDeuda} deudaPorPeriodo={deudaPorPeriodo} />
+  }
 
   return (
     <Box sx={{ pb: 6 }}>

@@ -1,16 +1,17 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-// Pública (anon) — la llama el Portal del Vecino para descargar un adjunto de
+// Pública (anon) — la llama el Portal del Vecino para ver un adjunto de
 // un aviso. El bucket avisos-adjuntos es privado: se valida el acceso con la
 // misma RPC del portal (portal_avisos: token + DNI, o cliente + DNI) y recién
-// ahí se devuelve una signed URL corta. Mismo esquema que firma-recibo.
+// ahí se devuelve una signed URL corta (sin download: se muestra inline en el
+// visor del portal). Mismo esquema que firma-recibo.
 
 const SUPABASE_URL         = Deno.env.get('SUPABASE_URL')!
 const SUPABASE_ANON_KEY    = Deno.env.get('SUPABASE_ANON_KEY')!
 const SUPABASE_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
 
-const SIGNED_URL_SEGUNDOS = 120
+const SIGNED_URL_SEGUNDOS = 600
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -49,7 +50,7 @@ serve(async (req) => {
 
     const { data: signed, error: signError } = await admin.storage
       .from('avisos-adjuntos')
-      .createSignedUrl(adjunto.path, SIGNED_URL_SEGUNDOS, { download: adjunto.nombre_original })
+      .createSignedUrl(adjunto.path, SIGNED_URL_SEGUNDOS)
     if (signError) throw signError
 
     return json({ url: signed.signedUrl })

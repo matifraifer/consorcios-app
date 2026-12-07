@@ -17,8 +17,12 @@ export default function Layout() {
         component="main"
         sx={{
           flexGrow: 1,
+          // Sin minWidth 0, el main (ítem flex) se estira al ancho mínimo de su
+          // contenido (ej. una tabla ancha) y en mobile toda la página scrollea
+          // de costado. Con 0, las tablas scrollean dentro de su TableContainer.
+          minWidth: 0,
           p: isMobile ? 2 : 4,
-          pb: isMobile ? 9 : 4,
+          pb: isMobile ? 'calc(80px + env(safe-area-inset-bottom))' : 4,
           minHeight: '100vh',
         }}
       >

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Box, Typography, ToggleButton, ToggleButtonGroup, Checkbox, Tooltip, CircularProgress, Button, ButtonBase,
+  Box, Typography, ToggleButton, ToggleButtonGroup, Checkbox, Tooltip, CircularProgress, Button, ButtonBase, useMediaQuery,
 } from '@mui/material'
+import { useTheme } from '@mui/material/styles'
 import NotificationsNoneIcon    from '@mui/icons-material/NotificationsNone'
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked'
 import CheckCircleIcon          from '@mui/icons-material/CheckCircle'
@@ -15,7 +16,7 @@ import Iniciales from '../../crm/components/contactos/Iniciales.jsx'
 
 // Recordatorios de contactos en el inicio: una tira de agenda (vencidos + los próximos 7 días)
 // con la cantidad por día, y la lista del día elegido. Cada fila se marca como hecha o abre
-// la actividad del contacto.
+// la actividad del contacto. En mobile solo se muestran los de hoy (sin tira ni vencidos).
 
 const ACCENT = '#065F46'
 const INK    = '#111827'
@@ -53,7 +54,7 @@ function SectionHeader({ right }) {
   return (
     <Box sx={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1,
-      mb: 2, pb: 1.5, borderBottom: '2px solid #F3F4F6',
+      mb: { xs: 1.25, sm: 2 }, pb: { xs: 1, sm: 1.5 }, borderBottom: { xs: '1px solid #F3F4F6', sm: '2px solid #F3F4F6' },
     }}>
       <Box display="flex" alignItems="center" gap={1}>
         <NotificationsNoneIcon sx={{ fontSize: 17, color: '#D97706' }} />
@@ -70,6 +71,8 @@ export default function RecordatoriosAgenda() {
   const yo = user?.nombre_usuario ?? ''
   const rol = user?.rol?.toLowerCase()
   const puedeVerEquipo = rol === 'admin' || rol === 'inmo'
+  const theme = useTheme()
+  const soloHoy = useMediaQuery(theme.breakpoints.down('sm'))
 
   const [alcance, setAlcance]       = useState('mios') // 'mios' | 'equipo'
   const [items, setItems]           = useState([])
@@ -121,8 +124,8 @@ export default function RecordatoriosAgenda() {
     })
   }, [loading, columnas])
 
-  const seleccionada = columnas.find(c => c.key === sel) ?? columnas[1]
-  const total = items.length
+  const seleccionada = soloHoy ? columnas[1] : (columnas.find(c => c.key === sel) ?? columnas[1])
+  const total = soloHoy ? columnas[1].items.length : items.length
 
   async function marcarHecho(r) {
     setTogglingId(r.id)
@@ -148,7 +151,7 @@ export default function RecordatoriosAgenda() {
   )
 
   return (
-    <Box sx={{ mb: 4 }}>
+    <Box sx={{ mb: { xs: 3, sm: 4 } }}>
       <SectionHeader right={toggleAlcance} />
 
       {loading ? (
@@ -157,8 +160,8 @@ export default function RecordatoriosAgenda() {
         <Typography sx={{ fontSize: '0.8rem', color: MUTED }}>No se pudieron cargar los recordatorios. Recargá la página para intentarlo de nuevo.</Typography>
       ) : (
         <Box sx={{ bgcolor: 'white', border: `1px solid ${LINE}`, borderRadius: '12px', overflow: 'hidden' }}>
-          {/* Tira de agenda */}
-          <Box role="tablist" aria-label="Días" sx={{
+          {/* Tira de agenda (oculta en mobile) */}
+          {!soloHoy && <Box role="tablist" aria-label="Días" sx={{
             display: 'grid', gridTemplateColumns: { xs: '1.25fr repeat(7, minmax(0, 1fr))', sm: '1.3fr repeat(7, minmax(0, 1fr))' },
             borderBottom: `1px solid ${LINE}`,
           }}>
@@ -206,7 +209,7 @@ export default function RecordatoriosAgenda() {
                 </ButtonBase>
               )
             })}
-          </Box>
+          </Box>}
 
           {/* Lista del día elegido */}
           <Box sx={{ px: { xs: 1.5, sm: 2.5 }, pt: 1.75, pb: 1 }}>
@@ -223,7 +226,9 @@ export default function RecordatoriosAgenda() {
               <Box py={2.5} display="flex" alignItems="center" justifyContent="space-between" gap={1.5} flexWrap="wrap">
                 <Typography sx={{ fontSize: '0.8rem', color: MUTED }}>
                   {total === 0
-                    ? (alcance === 'mios' ? 'No tenés recordatorios para esta semana.' : 'El equipo no tiene recordatorios para esta semana.')
+                    ? (soloHoy
+                      ? (alcance === 'mios' ? 'No tenés recordatorios para hoy.' : 'El equipo no tiene recordatorios para hoy.')
+                      : (alcance === 'mios' ? 'No tenés recordatorios para esta semana.' : 'El equipo no tiene recordatorios para esta semana.'))
                     : 'Nada para este día.'}
                 </Typography>
                 {total === 0 && (
@@ -289,7 +294,7 @@ export default function RecordatoriosAgenda() {
             )}
           </Box>
 
-          {masAdelante > 0 && (
+          {!soloHoy && masAdelante > 0 && (
             <Box sx={{ px: { xs: 1.5, sm: 2.5 }, pb: 1.5 }}>
               <Typography sx={{ fontSize: '0.72rem', color: FAINT }}>
                 Y {masAdelante} {masAdelante === 1 ? 'recordatorio' : 'recordatorios'} más adelante.

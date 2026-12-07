@@ -6,6 +6,34 @@ export const AVISO_MAX_ARCHIVOS = 4
 export const AVISO_MAX_BYTES = 5 * 1024 * 1024
 export const AVISO_TIPOS_PERMITIDOS = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
 
+const IMAGEN_MAX_LADO = 1920
+const IMAGEN_CALIDAD = 0.8
+
+// Achica fotos antes de subirlas: lado mayor a 1920 px y JPEG al 80%.
+// Si el resultado no es más chico (o el navegador no puede leerla), devuelve
+// el archivo original. Los PDF no se tocan.
+export async function comprimirImagen(file) {
+  if (!file.type.startsWith('image/')) return file
+  try {
+    const bitmap = await createImageBitmap(file)
+    const escala = Math.min(1, IMAGEN_MAX_LADO / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(bitmap.width * escala)
+    canvas.height = Math.round(bitmap.height * escala)
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#FFFFFF' // JPEG no tiene transparencia (PNG/WEBP con fondo transparente)
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close?.()
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', IMAGEN_CALIDAD))
+    if (!blob || blob.size >= file.size) return file
+    const nombre = file.name.replace(/\.[^.]+$/, '') + '.jpg'
+    return new File([blob], nombre, { type: 'image/jpeg', lastModified: Date.now() })
+  } catch {
+    return file
+  }
+}
+
 // Error de una Edge Function: con status != 2xx el mensaje real viene en el body.
 async function errorDeFuncion(error) {
   const body = await error?.context?.json?.().catch(() => null)

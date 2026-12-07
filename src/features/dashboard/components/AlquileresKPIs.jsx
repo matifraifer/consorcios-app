@@ -1,4 +1,5 @@
-import { Box, Grid, Typography } from '@mui/material'
+import { Box, Grid, Typography, useMediaQuery } from '@mui/material'
+import { useTheme } from '@mui/material/styles'
 import HomeWorkIcon from '@mui/icons-material/HomeWork'
 
 function fmt(value) {
@@ -27,12 +28,44 @@ function KPI({ label, value, accent }) {
   )
 }
 
-export default function AlquileresKPIs({ vencidoTotal, corrienteTotal, corrienteCount }) {
+// Mobile: una sola card compacta con vencidos y pendientes (sin la cantidad del mes)
+function ResumenMobile({ vencidoTotal, corrienteTotal }) {
+  const filas = [
+    { label: 'Vencidos', value: vencidoTotal, color: '#EF4444' },
+    { label: 'Pendientes', value: corrienteTotal, color: '#F59E0B' },
+  ]
   return (
-    <Box mb={4}>
+    <Box sx={{ bgcolor: 'white', borderRadius: '12px', border: '1px solid #E5E7EB', px: 2, py: 0.5 }}>
+      {filas.map((f, i) => (
+        <Box
+          key={f.label}
+          sx={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, py: 1.25,
+            borderTop: i > 0 ? '1px solid #F3F4F6' : 'none',
+          }}
+        >
+          <Box display="flex" alignItems="center" gap={1}>
+            <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: f.color, flexShrink: 0 }} />
+            <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, color: '#374151' }}>{f.label}</Typography>
+          </Box>
+          <Typography sx={{ fontSize: '1.1rem', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums' }}>
+            {fmt(f.value)}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+export default function AlquileresKPIs({ vencidoTotal, corrienteTotal, corrienteCount }) {
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
+
+  return (
+    <Box mb={{ xs: 3, sm: 4 }}>
       <Box sx={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        mb: 2, pb: 1.5, borderBottom: '2px solid #F3F4F6',
+        mb: { xs: 1.25, sm: 2 }, pb: { xs: 1, sm: 1.5 }, borderBottom: { xs: '1px solid #F3F4F6', sm: '2px solid #F3F4F6' },
       }}>
         <Box display="flex" alignItems="center" gap={1}>
           <HomeWorkIcon sx={{ fontSize: 16, color: '#065F46' }} />
@@ -41,6 +74,9 @@ export default function AlquileresKPIs({ vencidoTotal, corrienteTotal, corriente
           </Typography>
         </Box>
       </Box>
+      {isMobile ? (
+        <ResumenMobile vencidoTotal={vencidoTotal} corrienteTotal={corrienteTotal} />
+      ) : (
       <Grid container spacing={2} alignItems="stretch">
         <Grid item xs={12} sm={4}>
           <KPI label="Alquileres vencidos pendientes de cobrar" value={fmt(vencidoTotal)} accent="#EF4444" />
@@ -52,6 +88,7 @@ export default function AlquileresKPIs({ vencidoTotal, corrienteTotal, corriente
           <KPI label="Cantidad de alquileres por cobrar del mes" value={corrienteCount} accent="#065F46" />
         </Grid>
       </Grid>
+      )}
     </Box>
   )
 }

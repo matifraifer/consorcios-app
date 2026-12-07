@@ -1,21 +1,6 @@
 import { Box, Collapse, Tooltip, Typography } from '@mui/material'
-import HomeIcon from '@mui/icons-material/Home'
-import ApartmentIcon from '@mui/icons-material/Apartment'
-import OtherHousesIcon from '@mui/icons-material/OtherHouses'
-import GroupIcon from '@mui/icons-material/Group'
-import ReportProblemIcon from '@mui/icons-material/ReportProblem'
-import CampaignIcon from '@mui/icons-material/Campaign'
-import DescriptionIcon from '@mui/icons-material/Description'
-import PermContactCalendarIcon from '@mui/icons-material/PermContactCalendar'
-import LanguageIcon from '@mui/icons-material/Language'
-import TravelExploreIcon from '@mui/icons-material/TravelExplore'
 import LogoutIcon from '@mui/icons-material/Logout'
 import SettingsIcon from '@mui/icons-material/Settings'
-import WhatsAppIcon from '@mui/icons-material/WhatsApp'
-import ConstructionIcon from '@mui/icons-material/Construction'
-import TimelineIcon from '@mui/icons-material/Timeline'
-import ShowChartIcon from '@mui/icons-material/ShowChart'
-import PaidIcon from '@mui/icons-material/Paid'
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
@@ -23,6 +8,10 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthContext'
 import { useState } from 'react'
+import {
+  NAV_INICIO, NAV_MENSAJERIA, NAV_GROUPS, AYUDA_WHATSAPP_URL,
+  getRol, getNavGroups, puedeVerMensajeria, puedeVerConfiguracion, isPathActive,
+} from '../navigation'
 
 const DRAWER_WIDTH    = 240
 const DRAWER_COLLAPSED = 64
@@ -36,43 +25,12 @@ const TEXT_ACTIVE  = '#E2F0E8'
 const ACCENT       = '#fb3c00'
 const BORDER       = 'rgba(16,185,129,0.12)'
 
-const adminItems = [
-  { label: 'Consorcios activos', path: '/consorcios', icon: <ApartmentIcon sx={{ fontSize: 18 }} /> },
-  { label: 'Avisos',        path: '/avisos',        icon: <CampaignIcon sx={{ fontSize: 18 }} /> },
-  { label: 'Reclamos',      path: '/reclamos',      icon: <ReportProblemIcon sx={{ fontSize: 18 }} /> },
-]
+const ALL_PATHS = [NAV_INICIO, NAV_MENSAJERIA, ...NAV_GROUPS.flatMap(g => g.items)].map(i => i.path)
 
-const topItems = [
-  { label: 'Inicio', path: '/dashboard', icon: <HomeIcon sx={{ fontSize: 18 }} /> },
-]
-
-const comercialItems = [
-  { label: 'Consultas Web',           path: '/consultas-web', icon: <LanguageIcon sx={{ fontSize: 18 }} /> },
-  { label: 'Seguimiento de contactos', path: '/prospectos',   icon: <GroupIcon sx={{ fontSize: 18 }} /> },
-]
-
-const mensajeriaItem = { label: 'Mensajería', path: '/whatsapp', icon: <WhatsAppIcon sx={{ fontSize: 18 }} /> }
-
-const baseDatosItems = [
-  { label: 'Propiedades',                  path: '/propiedades',            icon: <OtherHousesIcon sx={{ fontSize: 18 }} /> },
-  { label: 'Propiedades externas',          path: '/propiedades-comunidad',  icon: <TravelExploreIcon sx={{ fontSize: 18 }} /> },
-  { label: 'Contactos',                    path: '/contactos',              icon: <PermContactCalendarIcon sx={{ fontSize: 18 }} /> },
-]
-
-const contratosItems = [
-  { label: 'Contratos', path: '/contratos', icon: <DescriptionIcon sx={{ fontSize: 18 }} /> },
-  { label: 'Índices',   path: '/indices',   icon: <ShowChartIcon sx={{ fontSize: 18 }} /> },
-]
-
-// Gestión de proyectos: oculta en el sidebar para todos los roles (las rutas
-// siguen existiendo). Poner en true para volver a mostrarla.
-const SHOW_PROYECTOS = false
-
-const proyectosItems = [
-  { label: 'Proyectos',            path: '/proyectos',        icon: <ConstructionIcon sx={{ fontSize: 18 }} /> },
-  { label: 'Diagrama de Gantt',    path: '/proyectos/gantt',  icon: <TimelineIcon sx={{ fontSize: 18 }} /> },
-  { label: 'Costos del proyecto',  path: '/proyectos/costos', icon: <PaidIcon sx={{ fontSize: 18 }} /> },
-]
+function toSidebarItem(item) {
+  const { Icon } = item
+  return { ...item, icon: <Icon sx={{ fontSize: 18 }} /> }
+}
 
 function SectionHeader({ label, cls, open, onToggle }) {
   return (
@@ -209,18 +167,14 @@ export default function Sidebar() {
   const navigate  = useNavigate()
   const location  = useLocation()
   const { user, logout } = useAuth()
-  const isAdmin = user?.rol?.toLowerCase() === 'admin'
-  const isConsorcio = user?.rol?.toLowerCase() === 'consorcio'
-  const isInmo = user?.rol?.toLowerCase() === 'inmo'
-  const isOperador = user?.rol?.toLowerCase() === 'operador'
+  const rol = getRol(user)
+  const groups = getNavGroups(rol)
+  const isActive = path => isPathActive(path, location.pathname, ALL_PATHS)
   const [collapsed, setCollapsed] = useState(false)
 
-  const [adminOpen, setAdminOpen] = useState(true)
-
-  const [comercialOpen, setComercialOpen] = useState(true)
-  const [baseDatosOpen, setBaseDatosOpen] = useState(true)
-  const [contratosOpen, setContratosOpen] = useState(true)
-  const [proyectosOpen, setProyectosOpen] = useState(true)
+  // Grupos cerrados (por defecto todos abiertos)
+  const [closedGroups, setClosedGroups] = useState({})
+  const toggleGroup = key => setClosedGroups(prev => ({ ...prev, [key]: !prev[key] }))
 
   function handleLogout() {
     logout()
@@ -347,131 +301,43 @@ export default function Sidebar() {
         }}
       >
         {/* Inicio */}
-        {topItems.map(item => (
-          <NavItem
-            key={item.path}
-            item={item}
-            active={location.pathname === item.path}
-            collapsed={collapsed}
-            onClick={() => navigate(item.path)}
-          />
+        <NavItem
+          item={toSidebarItem(NAV_INICIO)}
+          active={isActive(NAV_INICIO.path)}
+          collapsed={collapsed}
+          onClick={() => navigate(NAV_INICIO.path)}
+        />
+
+        {/* Grupos según el rol (ver src/shared/navigation.js) */}
+        {groups.map((group, idx) => (
+          <Box key={group.key}>
+            {idx > 0 && <Box sx={{ mx: collapsed ? 1.25 : 2, my: 1.5, height: '1px', bgcolor: BORDER }} />}
+            {collapsed ? (
+              group.items.map(item => (
+                <NavItem key={item.path} item={toSidebarItem(item)} active={isActive(item.path)} collapsed={true} onClick={() => navigate(item.path)} />
+              ))
+            ) : (
+              <>
+                <SectionHeader label={group.label} cls={`g-${group.key}`} open={!closedGroups[group.key]} onToggle={() => toggleGroup(group.key)} />
+                <Collapse in={!closedGroups[group.key]}>
+                  {group.items.map(item => (
+                    <NavItem key={item.path} item={toSidebarItem(item)} active={isActive(item.path)} collapsed={false} indented onClick={() => navigate(item.path)} />
+                  ))}
+                </Collapse>
+              </>
+            )}
+          </Box>
         ))}
-
-        {/* Grupo: Consorcios */}
-        {!isInmo && (
-          collapsed ? (
-            adminItems.map(item => (
-              <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={true} onClick={() => navigate(item.path)} />
-            ))
-          ) : (
-            <>
-              <SectionHeader label="Gestión de consorcios" cls="ad" open={adminOpen} onToggle={() => setAdminOpen(p => !p)} />
-              <Collapse in={adminOpen}>
-                {adminItems.map(item => (
-                  <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={false} indented onClick={() => navigate(item.path)} />
-                ))}
-              </Collapse>
-            </>
-          )
-        )}
-
-        {!isConsorcio && (
-          <>
-            {/* Divisor */}
-            <Box sx={{ mx: collapsed ? 1.25 : 2, my: 1.5, height: '1px', bgcolor: BORDER }} />
-
-            {/* Grupo: Gestión comercial */}
-            {collapsed ? (
-              comercialItems.map(item => (
-                <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={true} onClick={() => navigate(item.path)} />
-              ))
-            ) : (
-              <>
-                <SectionHeader label="Gestión comercial" cls="gc" open={comercialOpen} onToggle={() => setComercialOpen(p => !p)} />
-                <Collapse in={comercialOpen}>
-                  {comercialItems.map(item => (
-                    <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={false} indented onClick={() => navigate(item.path)} />
-                  ))}
-                </Collapse>
-              </>
-            )}
-
-            {/* Divisor */}
-            <Box sx={{ mx: collapsed ? 1.25 : 2, my: 1.5, height: '1px', bgcolor: BORDER }} />
-
-            {/* Grupo: Base de datos */}
-            {collapsed ? (
-              baseDatosItems.map(item => (
-                <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={true} onClick={() => navigate(item.path)} />
-              ))
-            ) : (
-              <>
-                <SectionHeader label="Base de datos" cls="bd" open={baseDatosOpen} onToggle={() => setBaseDatosOpen(p => !p)} />
-                <Collapse in={baseDatosOpen}>
-                  {baseDatosItems.map(item => (
-                    <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={false} indented onClick={() => navigate(item.path)} />
-                  ))}
-                </Collapse>
-              </>
-            )}
-
-            {/* Grupo: Gestión de alquileres (oculto para el rol operador) */}
-            {!isOperador && (
-              <>
-                {/* Divisor */}
-                <Box sx={{ mx: collapsed ? 1.25 : 2, my: 1.5, height: '1px', bgcolor: BORDER }} />
-
-                {collapsed ? (
-                  contratosItems.map(item => (
-                    <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={true} onClick={() => navigate(item.path)} />
-                  ))
-                ) : (
-                  <>
-                    <SectionHeader label="Gestión de alquileres" cls="gcon" open={contratosOpen} onToggle={() => setContratosOpen(p => !p)} />
-                    <Collapse in={contratosOpen}>
-                      {contratosItems.map(item => (
-                        <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={false} indented onClick={() => navigate(item.path)} />
-                      ))}
-                    </Collapse>
-                  </>
-                )}
-              </>
-            )}
-
-            {SHOW_PROYECTOS && !isInmo && !isOperador && (
-              <>
-                {/* Divisor */}
-                <Box sx={{ mx: collapsed ? 1.25 : 2, my: 1.5, height: '1px', bgcolor: BORDER }} />
-
-                {/* Grupo: Gestión de proyectos (oculto para todos por SHOW_PROYECTOS; antes, solo para inmo y operador) */}
-                {collapsed ? (
-                  proyectosItems.map(item => (
-                    <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={true} onClick={() => navigate(item.path)} />
-                  ))
-                ) : (
-                  <>
-                    <SectionHeader label="Gestión de proyectos" cls="gp" open={proyectosOpen} onToggle={() => setProyectosOpen(p => !p)} />
-                    <Collapse in={proyectosOpen}>
-                      {proyectosItems.map(item => (
-                        <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={false} indented onClick={() => navigate(item.path)} />
-                      ))}
-                    </Collapse>
-                  </>
-                )}
-              </>
-            )}
-          </>
-        )}
       </Box>
 
       {/* Mensajería (fija, arriba del footer) */}
-      {!isConsorcio && (
+      {puedeVerMensajeria(rol) && (
         <Box sx={{ borderTop: `1px solid ${BORDER}`, pt: 0.75, flexShrink: 0 }}>
           <NavItem
-            item={mensajeriaItem}
-            active={location.pathname === mensajeriaItem.path}
+            item={toSidebarItem(NAV_MENSAJERIA)}
+            active={isActive(NAV_MENSAJERIA.path)}
             collapsed={collapsed}
-            onClick={() => navigate(mensajeriaItem.path)}
+            onClick={() => navigate(NAV_MENSAJERIA.path)}
           />
         </Box>
       )}
@@ -486,7 +352,7 @@ export default function Sidebar() {
       >
         {/* Acciones */}
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.75 }}>
-          {(isAdmin || isInmo || isConsorcio) && (
+          {puedeVerConfiguracion(rol) && (
             <Tooltip title="Configuración" placement="top">
               <Box
                 onClick={() => navigate('/configuracion')}
@@ -523,7 +389,7 @@ export default function Sidebar() {
 
           <Tooltip title="Necesito ayuda!" placement="top">
             <Box
-              onClick={() => window.open('https://wa.me/+5492644159466', '_blank', 'noopener,noreferrer')}
+              onClick={() => window.open(AYUDA_WHATSAPP_URL, '_blank', 'noopener,noreferrer')}
               sx={{
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 width: 34, height: 34,

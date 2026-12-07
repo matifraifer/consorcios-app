@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react'
 import {
   Box, Typography, Button, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper,
-  IconButton, Snackbar, Alert, Chip, Tooltip,
+  IconButton, Snackbar, Alert, Chip, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText, useMediaQuery,
 } from '@mui/material'
+import { useTheme } from '@mui/material/styles'
+import ReceiptOutlinedIcon from '@mui/icons-material/ReceiptOutlined'
+import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined'
 import AddIcon from '@mui/icons-material/Add'
 import DownloadIcon from '@mui/icons-material/Download'
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
@@ -20,6 +23,21 @@ import { periodoOVirtual } from '../../../expensas/utils/periodos'
 import {
   ACCENT, ACCENT_LIGHT, MESES_LABEL, fmt, headerOutlinedBtnSx, headerPrimaryBtnSx, tablePaperSx, thSx,
 } from '../../styles'
+
+// Columnas que se ocultan en mobile (< 600px)
+const SOLO_DESKTOP = ['Vencimiento', 'Estado']
+const soloDesktopSx = { display: { xs: 'none', sm: 'table-cell' } }
+const ESTADO_ABIERTO = ACCENT
+const ESTADO_CERRADO = '#94A3B8'
+
+function LeyendaEstado({ color, label }) {
+  return (
+    <Box display="flex" alignItems="center" gap={0.75}>
+      <Box sx={{ width: 4, height: 14, borderRadius: 1, bgcolor: color }} />
+      <Typography sx={{ fontSize: '0.72rem', color: '#6B7280' }}>{label}</Typography>
+    </Box>
+  )
+}
 
 function calcTotalGastos(gastos) {
   return (gastos || []).reduce((s, g) => s + Number(g.monto), 0)
@@ -85,6 +103,9 @@ export default function ExpensasTab({
   consorcioId, nombreConsorcio, periodos, setPeriodos, departamentos, liquidaciones, onLiquidacionChange, actionsContainer,
 }) {
   const [nuevoPeriodoOpen, setNuevoPeriodoOpen] = useState(false)
+  const [menuNuevoEl, setMenuNuevoEl] = useState(null) // mobile: "+" con Nuevo gasto / Nuevo período
+  const theme = useTheme()
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
   const [descargarGastosOpen, setDescargarGastosOpen] = useState(false)
 
   const [gastosDrawerOpen, setGastosDrawerOpen] = useState(false)
@@ -185,12 +206,44 @@ export default function ExpensasTab({
         >
           Descargar detalle de gastos
         </Button>
-        <Button variant="outlined" startIcon={<AddIcon />} onClick={openNuevoGasto} sx={headerOutlinedBtnSx}>
-          Nuevo gasto
-        </Button>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setNuevoPeriodoOpen(true)} sx={headerPrimaryBtnSx}>
-          Nuevo período
-        </Button>
+        {isMobile ? (
+          <>
+            <Button
+              variant="contained"
+              aria-label="Nuevo"
+              onClick={e => setMenuNuevoEl(e.currentTarget)}
+              sx={{ ...headerPrimaryBtnSx, minWidth: 0, px: 1.25 }}
+            >
+              <AddIcon />
+            </Button>
+            <Menu
+              anchorEl={menuNuevoEl}
+              open={Boolean(menuNuevoEl)}
+              onClose={() => setMenuNuevoEl(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+              transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+              slotProps={{ paper: { sx: { mt: 0.5, borderRadius: '8px', minWidth: 180 } } }}
+            >
+              <MenuItem onClick={() => { setMenuNuevoEl(null); openNuevoGasto() }}>
+                <ListItemIcon><ReceiptOutlinedIcon sx={{ fontSize: 18, color: ACCENT }} /></ListItemIcon>
+                <ListItemText slotProps={{ primary: { sx: { fontSize: '0.85rem' } } }}>Nuevo gasto</ListItemText>
+              </MenuItem>
+              <MenuItem onClick={() => { setMenuNuevoEl(null); setNuevoPeriodoOpen(true) }}>
+                <ListItemIcon><EventNoteOutlinedIcon sx={{ fontSize: 18, color: ACCENT }} /></ListItemIcon>
+                <ListItemText slotProps={{ primary: { sx: { fontSize: '0.85rem' } } }}>Nuevo período</ListItemText>
+              </MenuItem>
+            </Menu>
+          </>
+        ) : (
+          <>
+            <Button variant="outlined" startIcon={<AddIcon />} onClick={openNuevoGasto} sx={headerOutlinedBtnSx}>
+              Nuevo gasto
+            </Button>
+            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setNuevoPeriodoOpen(true)} sx={headerPrimaryBtnSx}>
+              Nuevo período
+            </Button>
+          </>
+        )}
       </TabActions>
 
       {/* Toolbar: filtro por año + contador */}
@@ -210,14 +263,20 @@ export default function ExpensasTab({
         </Typography>
       </Box>
 
+      {/* Leyenda del borde de estado (solo mobile) */}
+      <Box sx={{ display: { xs: 'flex', sm: 'none' }, gap: 2, mb: 1 }}>
+        <LeyendaEstado color={ESTADO_ABIERTO} label="Abierto" />
+        <LeyendaEstado color={ESTADO_CERRADO} label="Cerrado" />
+      </Box>
+
       {/* Tabla períodos */}
       <Paper variant="outlined" sx={tablePaperSx}>
         <TableContainer>
           <Table>
             <TableHead>
               <TableRow sx={{ bgcolor: '#F9FAFB' }}>
-                {['Período', 'Vencimiento', 'Total gastos', 'Estado', ''].map(h => (
-                  <TableCell key={h} sx={thSx}>{h}</TableCell>
+                {['Período', 'Vencimiento', 'Gastos', 'Estado', ''].map(h => (
+                  <TableCell key={h} sx={{ ...thSx, ...(SOLO_DESKTOP.includes(h) && soloDesktopSx) }}>{h}</TableCell>
                 ))}
               </TableRow>
             </TableHead>
@@ -246,7 +305,7 @@ export default function ExpensasTab({
                       }}
                     >
                       <TableCell sx={{ py: 1 }} colSpan={2}>
-                        <Box display="flex" alignItems="center" gap={1}>
+                        <Box display="flex" alignItems="center" flexWrap="wrap" gap={1}>
                           {filtroAnio === 'todos' && (abiertoGrupo
                             ? <ExpandMoreIcon sx={{ fontSize: 18, color: '#6B7280' }} />
                             : <ChevronRightIcon sx={{ fontSize: 18, color: '#6B7280' }} />)}
@@ -282,12 +341,16 @@ export default function ExpensasTab({
                         '&:hover': { bgcolor: '#F9FAFB' },
                       }}
                     >
-                      <TableCell sx={{ py: 1.5, pl: filtroAnio === 'todos' ? 6 : 2 }}>
+                      <TableCell sx={{
+                        py: 1.5, pl: filtroAnio === 'todos' ? 6 : 2,
+                        // Mobile: el estado se indica con el borde izquierdo de la fila
+                        boxShadow: { xs: `inset 4px 0 0 ${abierto ? ESTADO_ABIERTO : ESTADO_CERRADO}`, sm: 'none' },
+                      }}>
                         <Typography sx={{ fontSize: '0.875rem', fontWeight: 600, color: '#111827' }}>
                           {MESES_LABEL[p.mes - 1]}
                         </Typography>
                       </TableCell>
-                      <TableCell sx={{ py: 1.5 }}>
+                      <TableCell sx={{ py: 1.5, ...soloDesktopSx }}>
                         <Typography sx={{ fontSize: '0.82rem', color: p.fecha_vencimiento ? '#6B7280' : '#D1D5DB', fontVariantNumeric: 'tabular-nums' }}>
                           {fmtFecha(p.fecha_vencimiento) ?? '—'}
                         </Typography>
@@ -297,7 +360,7 @@ export default function ExpensasTab({
                           {total > 0 ? fmt(total) : '—'}
                         </Typography>
                       </TableCell>
-                      <TableCell sx={{ py: 1.5 }}>
+                      <TableCell sx={{ py: 1.5, ...soloDesktopSx }}>
                         <Chip
                           label={abierto ? 'Abierto' : 'Cerrado'}
                           size="small"

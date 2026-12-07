@@ -229,6 +229,22 @@ export async function getTotalDepartamentosActivos(cliente_id) {
   return data.filter(d => d.activo !== false).length
 }
 
+// Consorcios del cliente con su cantidad de unidades activas — para el home del
+// rol consorcio (deuda desglosada por consorcio).
+export async function getConsorciosConUnidadesActivas(cliente_id) {
+  const { data, error } = await supabase
+    .from('consorcios')
+    .select('id, nombre, departamentos(activo)')
+    .eq('cliente_id', cliente_id)
+    .order('nombre')
+  if (error) throw error
+  return (data ?? []).map(c => ({
+    id: c.id,
+    nombre: c.nombre,
+    unidadesActivas: (c.departamentos ?? []).filter(d => d.activo !== false).length,
+  }))
+}
+
 // Saldos de cada unidad del consorcio (activas e inactivas), calculados en la base
 // con la misma fórmula que el Portal del Vecino (RPC saldos_consorcio, 0068).
 // Una fila por unidad: no hay riesgo de cortar datos por el límite de filas.

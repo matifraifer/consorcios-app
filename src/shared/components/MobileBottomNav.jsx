@@ -3,63 +3,76 @@ import {
   Box, Paper, BottomNavigation, BottomNavigationAction,
   Drawer, List, ListItemButton, ListItemIcon, ListItemText, Divider, Typography,
 } from '@mui/material'
-import HomeIcon from '@mui/icons-material/Home'
-import LanguageIcon from '@mui/icons-material/Language'
-import OtherHousesIcon from '@mui/icons-material/OtherHouses'
-import PermContactCalendarIcon from '@mui/icons-material/PermContactCalendar'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
-import GroupIcon from '@mui/icons-material/Group'
-import TravelExploreIcon from '@mui/icons-material/TravelExplore'
-import DescriptionIcon from '@mui/icons-material/Description'
-import ShowChartIcon from '@mui/icons-material/ShowChart'
 import SettingsIcon from '@mui/icons-material/Settings'
 import LogoutIcon from '@mui/icons-material/Logout'
 import WhatsAppIcon from '@mui/icons-material/WhatsApp'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthContext'
+import {
+  NAV_INICIO, NAV_MENSAJERIA, NAV_GROUPS, AYUDA_WHATSAPP_URL,
+  getRol, getNavGroups, getMobilePrimaryItems, puedeVerMensajeria, puedeVerConfiguracion, isPathActive,
+} from '../navigation'
 
-const ACCENT      = '#10B981'
-const TEXT_MUTED  = '#6B7C74'
+// Mismos colores que el Sidebar (naranja de marca)
+const ACCENT       = '#fb3c00'
+const ACCENT_SOFT  = 'rgba(251,60,0,0.08)'
+const TEXT_MUTED   = '#6B7C74'
 const TEXT_DEFAULT = '#1A3D2C'
-const BORDER      = 'rgba(16,185,129,0.12)'
+const BORDER       = 'rgba(20,43,33,0.10)'
 
-const primaryItems = [
-  { label: 'Inicio',        path: '/dashboard',      icon: <HomeIcon /> },
-  { label: 'Consultas',     path: '/consultas-web',  icon: <LanguageIcon /> },
-  { label: 'Propiedades',   path: '/propiedades',    icon: <OtherHousesIcon /> },
-  { label: 'Contactos',     path: '/contactos',      icon: <PermContactCalendarIcon /> },
-]
+const ALL_PATHS = [NAV_INICIO, NAV_MENSAJERIA, ...NAV_GROUPS.flatMap(g => g.items)].map(i => i.path)
+const CONFIG_PATH = '/configuracion'
 
-const moreItems = [
-  { label: 'Seguimiento de contactos', path: '/prospectos',           icon: <GroupIcon /> },
-  { label: 'Propiedades externas',     path: '/propiedades-comunidad', icon: <TravelExploreIcon /> },
-  { label: 'Contratos',                path: '/contratos',            icon: <DescriptionIcon /> },
-  { label: 'Índices',                  path: '/indices',              icon: <ShowChartIcon /> },
-]
+function SheetItem({ label, Icon, active, onClick, iconColor }) {
+  return (
+    <ListItemButton
+      onClick={onClick}
+      selected={active}
+      sx={{ py: 1, '&.Mui-selected': { bgcolor: ACCENT_SOFT }, '&.Mui-selected:hover': { bgcolor: ACCENT_SOFT } }}
+    >
+      <ListItemIcon sx={{ minWidth: 40, color: iconColor ?? (active ? ACCENT : TEXT_DEFAULT) }}>
+        <Icon sx={{ fontSize: 21 }} />
+      </ListItemIcon>
+      <ListItemText
+        primary={label}
+        slotProps={{ primary: { sx: { fontSize: '0.9rem', fontWeight: active ? 600 : 500, color: active ? ACCENT : TEXT_DEFAULT } } }}
+      />
+    </ListItemButton>
+  )
+}
 
-const ALQUILERES_PATHS = ['/contratos', '/indices']
+function GroupTitle({ children }) {
+  return (
+    <Typography sx={{
+      px: 2, pt: 1.5, pb: 0.5, fontSize: '0.62rem', fontWeight: 700,
+      letterSpacing: '0.12em', textTransform: 'uppercase', color: TEXT_MUTED,
+    }}>
+      {children}
+    </Typography>
+  )
+}
 
 export default function MobileBottomNav() {
-  const navigate  = useNavigate()
-  const location  = useLocation()
+  const navigate = useNavigate()
+  const location = useLocation()
   const { user, logout } = useAuth()
-  const isAdmin = user?.rol?.toLowerCase() === 'admin'
-  const isInmo = user?.rol?.toLowerCase() === 'inmo'
-  const isOperador = user?.rol?.toLowerCase() === 'operador'
-  const isConsorcio = user?.rol?.toLowerCase() === 'consorcio'
   const [moreOpen, setMoreOpen] = useState(false)
 
-  // El rol operador no ve la gestión de alquileres (Contratos / Índices)
-  const visibleMoreItems = isOperador
-    ? moreItems.filter(i => !ALQUILERES_PATHS.includes(i.path))
-    : moreItems
+  const rol = getRol(user)
+  const primaryItems = getMobilePrimaryItems(rol)
+  const primaryPaths = primaryItems.map(i => i.path)
+  const isActive = path => isPathActive(path, location.pathname, ALL_PATHS)
 
-  const morePaths = visibleMoreItems.map(i => i.path).concat((isAdmin || isInmo || isConsorcio) ? ['/configuracion'] : [])
-  const isMoreActive = morePaths.includes(location.pathname)
+  // "Más": los grupos del sidebar sin lo que ya está en la barra
+  const moreGroups = getNavGroups(rol)
+    .map(g => ({ ...g, items: g.items.filter(i => !primaryPaths.includes(i.path)) }))
+    .filter(g => g.items.length > 0)
+  const mensajeriaEnMas = puedeVerMensajeria(rol) && !primaryPaths.includes(NAV_MENSAJERIA.path)
+  const verConfiguracion = puedeVerConfiguracion(rol)
 
-  const activeValue = isMoreActive
-    ? 'more'
-    : (primaryItems.find(i => i.path === location.pathname)?.path ?? false)
+  const activePrimary = primaryItems.find(i => isActive(i.path))?.path
+  const activeValue = moreOpen ? 'more' : (activePrimary ?? (location.pathname === NAV_INICIO.path ? false : 'more'))
 
   function goTo(path) {
     setMoreOpen(false)
@@ -72,15 +85,21 @@ export default function MobileBottomNav() {
     navigate('/login', { replace: true })
   }
 
+  const actionSx = {
+    minWidth: 0, px: 0.5, color: TEXT_MUTED,
+    '& .MuiBottomNavigationAction-label': { fontSize: '0.68rem', mt: 0.25, whiteSpace: 'nowrap' },
+    '& .MuiBottomNavigationAction-label.Mui-selected': { fontSize: '0.68rem', fontWeight: 600 },
+    '&.Mui-selected': { color: ACCENT },
+  }
+
   return (
     <>
       <Paper
         elevation={0}
         sx={{
-          position: 'fixed',
-          bottom: 0, left: 0, right: 0,
+          position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 1200,
           borderTop: `1px solid ${BORDER}`,
-          zIndex: 1200,
+          pb: 'env(safe-area-inset-bottom)', // barra de gestos del iPhone
         }}
       >
         <BottomNavigation
@@ -92,80 +111,52 @@ export default function MobileBottomNav() {
           }}
           sx={{ height: 64 }}
         >
-          {primaryItems.map(item => (
-            <BottomNavigationAction
-              key={item.path}
-              label={item.label}
-              value={item.path}
-              icon={item.icon}
-              sx={{
-                minWidth: 0,
-                color: TEXT_MUTED,
-                '&.Mui-selected': { color: ACCENT },
-              }}
-            />
+          {primaryItems.map(({ path, label, shortLabel, Icon }) => (
+            <BottomNavigationAction key={path} value={path} label={shortLabel ?? label} icon={<Icon />} sx={actionSx} />
           ))}
-          <BottomNavigationAction
-            label="Mas"
-            value="more"
-            icon={<MoreHorizIcon />}
-            sx={{
-              minWidth: 0,
-              color: TEXT_MUTED,
-              '&.Mui-selected': { color: ACCENT },
-            }}
-          />
+          <BottomNavigationAction label="Más" value="more" icon={<MoreHorizIcon />} sx={actionSx} />
         </BottomNavigation>
       </Paper>
 
-      <Drawer anchor="bottom" open={moreOpen} onClose={() => setMoreOpen(false)}
-        PaperProps={{ sx: { borderTopLeftRadius: 16, borderTopRightRadius: 16 } }}
+      <Drawer
+        anchor="bottom"
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        slotProps={{ paper: { sx: { borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: '85vh' } } }}
       >
-        <Box sx={{ pt: 1.5, pb: 1 }}>
-          <Box sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: BORDER, mx: 'auto', mb: 1.5 }} />
+        <Box sx={{ pt: 1.5, pb: 'calc(8px + env(safe-area-inset-bottom))', overflowY: 'auto' }}>
+          <Box sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: BORDER, mx: 'auto', mb: 0.5 }} />
 
-          <List sx={{ py: 0 }}>
-            {visibleMoreItems.map(item => (
-              <ListItemButton key={item.path} onClick={() => goTo(item.path)}
-                selected={location.pathname === item.path}
-                sx={{ '&.Mui-selected': { bgcolor: 'rgba(16,185,129,0.08)' } }}
-              >
-                <ListItemIcon sx={{ minWidth: 40, color: location.pathname === item.path ? ACCENT : TEXT_DEFAULT }}>
-                  {item.icon}
-                </ListItemIcon>
-                <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: '0.9rem', fontWeight: 500 }} />
-              </ListItemButton>
-            ))}
+          {moreGroups.map(group => (
+            <Box key={group.key}>
+              <GroupTitle>{group.label}</GroupTitle>
+              <List disablePadding>
+                {group.items.map(item => (
+                  <SheetItem key={item.path} label={item.label} Icon={item.Icon} active={isActive(item.path)} onClick={() => goTo(item.path)} />
+                ))}
+              </List>
+            </Box>
+          ))}
 
-            {(isAdmin || isInmo || isConsorcio) && (
-              <ListItemButton onClick={() => goTo('/configuracion')}
-                selected={location.pathname === '/configuracion'}
-                sx={{ '&.Mui-selected': { bgcolor: 'rgba(16,185,129,0.08)' } }}
-              >
-                <ListItemIcon sx={{ minWidth: 40, color: location.pathname === '/configuracion' ? ACCENT : TEXT_DEFAULT }}>
-                  <SettingsIcon />
-                </ListItemIcon>
-                <ListItemText primary="Configuracion" primaryTypographyProps={{ fontSize: '0.9rem', fontWeight: 500 }} />
-              </ListItemButton>
+          {mensajeriaEnMas && (
+            <List disablePadding sx={{ mt: 1 }}>
+              <SheetItem label={NAV_MENSAJERIA.label} Icon={NAV_MENSAJERIA.Icon} active={isActive(NAV_MENSAJERIA.path)} onClick={() => goTo(NAV_MENSAJERIA.path)} />
+            </List>
+          )}
+
+          <Divider sx={{ my: 1, borderColor: BORDER }} />
+
+          <List disablePadding>
+            {verConfiguracion && (
+              <SheetItem label="Configuración" Icon={SettingsIcon} active={location.pathname === CONFIG_PATH} onClick={() => goTo(CONFIG_PATH)} />
             )}
-          </List>
-
-          <Divider sx={{ my: 1 }} />
-
-          <List sx={{ py: 0 }}>
-            <ListItemButton onClick={() => window.open('https://wa.me/+5492644159466', '_blank', 'noopener,noreferrer')}>
-              <ListItemIcon sx={{ minWidth: 40, color: '#25D366' }}>
-                <WhatsAppIcon />
-              </ListItemIcon>
-              <ListItemText primary="Necesito ayuda!" primaryTypographyProps={{ fontSize: '0.9rem', fontWeight: 500 }} />
-            </ListItemButton>
-
-            <ListItemButton onClick={handleLogout}>
-              <ListItemIcon sx={{ minWidth: 40, color: '#F87171' }}>
-                <LogoutIcon />
-              </ListItemIcon>
-              <ListItemText primary="Cerrar sesion" primaryTypographyProps={{ fontSize: '0.9rem', fontWeight: 500 }} />
-            </ListItemButton>
+            <SheetItem
+              label="Necesito ayuda"
+              Icon={WhatsAppIcon}
+              iconColor="#25D366"
+              onClick={() => window.open(AYUDA_WHATSAPP_URL, '_blank', 'noopener,noreferrer')}
+            />
+            <SheetItem label="Cerrar sesión" Icon={LogoutIcon} iconColor="#F87171" onClick={handleLogout} />
           </List>
 
           {user?.cliente_nombre && (
