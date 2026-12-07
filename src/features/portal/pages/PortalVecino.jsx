@@ -11,7 +11,9 @@ import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
 import QuestionMarkIcon from '@mui/icons-material/QuestionMark'
 import CloseIcon from '@mui/icons-material/Close'
 import { crearPreferenciaPago } from '../../integraciones/services/mercadopago'
-import { getPortalAlquilerDni, getPortalAlquilerToken, getPortalDniExiste, getPortalFirmaRecibo, getPortalExpensasDni, getPortalExpensasToken, logPortalError } from '../services/portal'
+import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined'
+import AttachFileIcon from '@mui/icons-material/AttachFile'
+import { getPortalAlquilerDni, getPortalAlquilerToken, getPortalAvisoAdjunto, getPortalAvisos, getPortalDniExiste, getPortalFirmaRecibo, getPortalExpensasDni, getPortalExpensasToken, logPortalError } from '../services/portal'
 import { getClientePublico } from '../../propiedades/services/propiedades'
 import { computeDepositoInicial, computeDiferenciaDeposito, computeMontoActualizado, computeMora, esActualizacion, fechaVencimientoCuota } from '../../contratos/utils/actualizacionContrato.js'
 import { generarReciboContrato } from '../../contratos/services/reciboContrato.js'
@@ -66,7 +68,10 @@ const MESES_LABEL = [
 const NAV_ITEMS = [
   { key: 'expensas', label: 'Expensas', Icon: HomeWorkOutlinedIcon },
   { key: 'alquiler', label: 'Alquiler', Icon: KeyOutlinedIcon },
+  { key: 'avisos', label: 'Avisos', Icon: CampaignOutlinedIcon },
 ]
+
+const AVISOS_DIAS_RECIENTES = 30
 
 const fieldSx = {
   '& .MuiOutlinedInput-root': {
@@ -664,6 +669,100 @@ function AlquilerSection({ contratos, indices, clienteConfig, getFirmaUrl, onErr
   ))
 }
 
+function AvisoItem({ aviso, getAdjuntoUrl, onError, last }) {
+  const [descargando, setDescargando] = useState(null)
+
+  async function handleDescargar(adj) {
+    setDescargando(adj.id)
+    try {
+      const url = await getAdjuntoUrl(adj.id)
+      if (url) window.open(url, '_blank', 'noopener')
+    } catch (err) {
+      logPortalError('portal_vecino', 'descargar_adjunto_aviso', err, { adjuntoId: adj.id })
+      onError('No pudimos descargar el archivo. Intentá de nuevo.')
+    } finally {
+      setDescargando(null)
+    }
+  }
+
+  return (
+    <Box sx={{ py: 2, borderBottom: last ? 'none' : `1px solid ${BORDER}` }}>
+      <Box display="flex" justifyContent="space-between" alignItems="center" gap={1} mb={0.75} flexWrap="wrap">
+        <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: ORANGE, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          {(aviso.consorcios ?? []).join(' · ')}
+        </Typography>
+        <Typography sx={{ fontSize: '0.72rem', color: TEXT_MUTED }}>
+          {new Date(aviso.created_at).toLocaleDateString('es-AR')}
+        </Typography>
+      </Box>
+      <Typography sx={{ fontSize: '0.875rem', color: GREEN_900, whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.55 }}>
+        {aviso.mensaje}
+      </Typography>
+      {(aviso.adjuntos ?? []).length > 0 && (
+        <Box display="flex" flexWrap="wrap" gap={1} mt={1.5}>
+          {aviso.adjuntos.map(adj => (
+            <Button
+              key={adj.id}
+              size="small"
+              onClick={() => handleDescargar(adj)}
+              disabled={descargando === adj.id}
+              startIcon={descargando === adj.id ? <CircularProgress size={12} color="inherit" /> : <AttachFileIcon sx={{ fontSize: 15 }} />}
+              sx={{
+                textTransform: 'none', fontSize: '0.75rem', fontWeight: 600, borderRadius: '9999px', px: 1.5,
+                color: GREEN_900, bgcolor: SURFACE_SUNKEN, maxWidth: '100%',
+                '&:hover': { bgcolor: 'rgba(251,60,0,0.08)', color: ORANGE },
+              }}
+            >
+              <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{adj.nombre}</Box>
+            </Button>
+          ))}
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+function AvisosSection({ avisos, getAdjuntoUrl }) {
+  const [verAnteriores, setVerAnteriores] = useState(false)
+  const [error, setError] = useState(null)
+  // Fecha de referencia fija al montar (Date.now() en el render no es puro).
+  const [ahora] = useState(() => Date.now())
+  const limite = ahora - AVISOS_DIAS_RECIENTES * 24 * 60 * 60 * 1000
+  const recientes = avisos.filter(a => new Date(a.created_at).getTime() >= limite)
+  const anteriores = avisos.length - recientes.length
+  const visibles = verAnteriores ? avisos : recientes
+
+  return (
+    <Box>
+      <Typography sx={{ fontSize: '1.05rem', fontWeight: 700, color: GREEN_900 }}>Avisos</Typography>
+      <Typography sx={{ fontSize: '0.78rem', color: TEXT_MUTED }}>
+        {verAnteriores ? 'Todos los avisos de la administración.' : `Avisos de la administración de los últimos ${AVISOS_DIAS_RECIENTES} días.`}
+      </Typography>
+
+      {error && <Alert severity="error" onClose={() => setError(null)} sx={{ mt: 2, borderRadius: '12px', fontSize: '0.82rem' }}>{error}</Alert>}
+
+      {visibles.length === 0 ? (
+        <Typography sx={{ fontSize: '0.85rem', color: TEXT_MUTED, py: 3, textAlign: 'center' }}>
+          {avisos.length === 0 ? 'No hay avisos publicados.' : `No hay avisos en los últimos ${AVISOS_DIAS_RECIENTES} días.`}
+        </Typography>
+      ) : (
+        visibles.map((a, i) => (
+          <AvisoItem key={a.id} aviso={a} getAdjuntoUrl={getAdjuntoUrl} onError={setError} last={i === visibles.length - 1} />
+        ))
+      )}
+
+      {anteriores > 0 && (
+        <Button
+          fullWidth onClick={() => setVerAnteriores(v => !v)}
+          sx={{ mt: 1, textTransform: 'none', fontWeight: 600, fontSize: '0.8rem', borderRadius: '12px', color: ORANGE, '&:hover': { bgcolor: 'rgba(251,60,0,0.06)' } }}
+        >
+          {verAnteriores ? `Ver solo los últimos ${AVISOS_DIAS_RECIENTES} días` : `Ver avisos anteriores (${anteriores})`}
+        </Button>
+      )}
+    </Box>
+  )
+}
+
 function NavSidebar({ activeTab, onChange, visibleKeys }) {
   const items = NAV_ITEMS.filter(item => visibleKeys.includes(item.key))
   return (
@@ -715,7 +814,7 @@ function NavTabsMobile({ activeTab, onChange, visibleKeys }) {
   )
 }
 
-const TAB_EMPTY = { expensas: null, alquiler: null }
+const TAB_EMPTY = { expensas: null, alquiler: null, avisos: null }
 
 export default function PortalVecino() {
   return (
@@ -747,12 +846,12 @@ function PortalVecinoInner() {
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState(null)
   const [authenticated, setAuthenticated] = useState(false)
-  const [tabsDisponibles, setTabsDisponibles] = useState({ expensas: false, alquiler: false })
+  const [tabsDisponibles, setTabsDisponibles] = useState({ expensas: false, alquiler: false, avisos: false })
 
   const [activeTab, setActiveTab] = useState('expensas')
   const [tabData, setTabData] = useState(TAB_EMPTY)
-  const [tabLoading, setTabLoading] = useState({ expensas: false, alquiler: false })
-  const [tabError, setTabError] = useState({ expensas: null, alquiler: null })
+  const [tabLoading, setTabLoading] = useState({ expensas: false, alquiler: false, avisos: false })
+  const [tabError, setTabError] = useState({ expensas: null, alquiler: null, avisos: null })
 
   // clienteId puede venir como UUID o como slug (extension); se resuelve
   // acá una sola vez, igual que InmobiliariaPublica.jsx.
@@ -785,6 +884,9 @@ function PortalVecinoInner() {
       if (tabKey === 'expensas') {
         const data = token ? await getPortalExpensasToken(token, dniConsulta) : await getPortalExpensasDni(cliente.id, dniConsulta)
         setTabData(prev => ({ ...prev, expensas: { unidades: (data?.unidades ?? []).map(armarUnidad) } }))
+      } else if (tabKey === 'avisos') {
+        const avisos = await getPortalAvisos({ token, clienteId: cliente?.id, dni: dniConsulta })
+        setTabData(prev => ({ ...prev, avisos: { avisos } }))
       } else {
         const data = token ? await getPortalAlquilerToken(token, dniConsulta) : await getPortalAlquilerDni(cliente.id, dniConsulta)
         setTabData(prev => ({ ...prev, alquiler: { contratos: data?.contratos ?? [], indices: data?.indices ?? [], clienteConfig: data?.cliente_config ?? null } }))
@@ -821,7 +923,7 @@ function PortalVecinoInner() {
         setClienteNombreToken(data.cliente_config?.nombre ?? null)
         // La unidad del link siempre está presente (garantizado por la RPC),
         // así que Expensas siempre se muestra en el flujo por token.
-        setTabsDisponibles({ expensas: true, alquiler: !!data.tiene_contratos })
+        setTabsDisponibles({ expensas: true, alquiler: !!data.tiene_contratos, avisos: true })
         setActiveTab('expensas')
         setAuthenticated(true)
       } else {
@@ -831,7 +933,7 @@ function PortalVecinoInner() {
           return
         }
         setDniConsulta(dni.trim())
-        setTabsDisponibles({ expensas: tieneUnidades, alquiler: tieneContratos })
+        setTabsDisponibles({ expensas: tieneUnidades, alquiler: tieneContratos, avisos: tieneUnidades })
         setActiveTab(tieneUnidades ? 'expensas' : 'alquiler')
         setAuthenticated(true)
       }
@@ -850,8 +952,8 @@ function PortalVecinoInner() {
     setDniConsulta('')
     setActiveTab('expensas')
     setTabData(TAB_EMPTY)
-    setTabError({ expensas: null, alquiler: null })
-    setTabsDisponibles({ expensas: false, alquiler: false })
+    setTabError({ expensas: null, alquiler: null, avisos: null })
+    setTabsDisponibles({ expensas: false, alquiler: false, avisos: false })
   }
 
   async function handlePagar(unidadToken, unidadDni, periodosIds) {
@@ -872,6 +974,14 @@ function PortalVecinoInner() {
       return <Alert severity="error" sx={{ borderRadius: '12px', fontSize: '0.82rem' }}>{tabError[key]}</Alert>
     }
     if (!tabData[key]) return null
+    if (key === 'avisos') {
+      return (
+        <AvisosSection
+          avisos={tabData.avisos.avisos}
+          getAdjuntoUrl={adjuntoId => getPortalAvisoAdjunto({ token, clienteId: cliente?.id, dni: dniConsulta, adjuntoId })}
+        />
+      )
+    }
     return key === 'expensas'
       ? <ExpensasSection unidades={tabData.expensas.unidades} dni={dniConsulta} onPagar={handlePagar} />
       : <AlquilerSection

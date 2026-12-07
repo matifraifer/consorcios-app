@@ -50,6 +50,25 @@ export async function getPortalFirmaRecibo({ token, clienteId, dni, pagoId }) {
   return data?.url ?? null
 }
 
+// Avisos de los consorcios de las unidades del vecino (token + DNI, o cliente + DNI).
+export async function getPortalAvisos({ token, clienteId, dni }) {
+  const { data, error } = await supabase.rpc('portal_avisos', {
+    p_token: token ?? null, p_cliente_id: token ? null : clienteId, p_dni: dni,
+  })
+  if (error) throw error
+  return data ?? []
+}
+
+// Signed URL de un adjunto de aviso (bucket privado), validando token/cliente + DNI.
+export async function getPortalAvisoAdjunto({ token, clienteId, dni, adjuntoId }) {
+  const { data, error } = await supabase.functions.invoke('aviso-adjunto', {
+    body: { token, cliente_id: clienteId, dni, adjunto_id: adjuntoId },
+  })
+  if (error) throw error
+  if (data?.error) throw new Error(data.error)
+  return data?.url ?? null
+}
+
 export async function enviarLinkConsultaDeuda(departamento_id) {
   const { data, error } = await supabase.functions.invoke('enviar-link-consulta', { body: { departamento_id } })
   if (error) throw error

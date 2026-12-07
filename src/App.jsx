@@ -9,6 +9,7 @@ import PageLoader from './shared/components/PageLoader'
 const Login             = lazy(() => import('./features/auth/pages/Login.jsx'))
 const OlvidePassword    = lazy(() => import('./features/auth/pages/OlvidePassword.jsx'))
 const CambiarPassword   = lazy(() => import('./features/auth/pages/CambiarPassword.jsx'))
+const Registro          = lazy(() => import('./features/auth/pages/Registro.jsx'))
 const Dashboard         = lazy(() => import('./features/dashboard/pages/Dashboard.jsx'))
 const Consorcios        = lazy(() => import('./features/consorcios/pages/Consorcios.jsx'))
 const ConsorcioDetalle  = lazy(() => import('./features/consorcios/pages/ConsorcioDetalle.jsx'))
@@ -18,6 +19,7 @@ const Departamentos     = lazy(() => import('./features/consorcios/pages/Departa
 const Propietarios      = lazy(() => import('./features/consorcios/pages/Propietarios.jsx'))
 const NuevoPropietario  = lazy(() => import('./features/consorcios/pages/NuevoPropietario.jsx'))
 const Reclamos          = lazy(() => import('./features/reclamos/pages/Reclamos.jsx'))
+const Avisos            = lazy(() => import('./features/avisos/pages/Avisos.jsx'))
 const Propiedades       = lazy(() => import('./features/propiedades/pages/Propiedades.jsx'))
 const Prospectos        = lazy(() => import('./features/crm/pages/Prospectos.jsx'))
 const Expensas          = lazy(() => import('./features/expensas/pages/Expensas.jsx'))
@@ -57,6 +59,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/olvide-password" element={<OlvidePassword />} />
       <Route path="/cambiar-password" element={<CambiarPassword />} />
+      <Route path="/registro" element={<Registro />} />
       <Route path="/p/:id" element={<PropiedadPublica />} />
       <Route path="/inmobiliaria/:clienteId" element={<InmobiliariaPublica />} />
       <Route path="/consulta/:token" element={<PortalVecino />} />
@@ -76,6 +79,7 @@ export default function App() {
           <Route path="/propietarios"                       element={<Propietarios />} />
           <Route path="/propietarios/nuevo"                 element={<NuevoPropietario />} />
           <Route path="/reclamos"                           element={<Reclamos />} />
+          <Route path="/avisos"                             element={<Avisos />} />
           <Route path="/propiedades"                        element={<Propiedades />} />
           <Route path="/prospectos"                         element={<Prospectos />} />
           <Route path="/expensas"                           element={<Expensas />} />

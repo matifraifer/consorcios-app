@@ -11,6 +11,7 @@ import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import { useAuth } from '../../auth/AuthContext.jsx'
+import UsuariosSection from '../../auth/components/UsuariosSection.jsx'
 import { disconnectMercadoPago, getMpToken, testMercadoPago } from '../services/mercadopago'
 import { connectWhatsapp, disconnectWhatsapp, getWhatsappSesion } from '../services/whatsapp'
 import { deletePortadaImage, getClienteConfig, getClienteFirmaUrl, updateClienteConfig, uploadClienteFirma, uploadClienteLogo, uploadPortadaImage } from '../../propiedades/services/propiedades'
@@ -489,6 +490,12 @@ export default function Configuracion() {
         <Typography sx={{ fontSize: '0.82rem', color: '#9CA3AF', mt: 0.5 }}>
           Administrá las integraciones y preferencias de tu cuenta
         </Typography>
+      </Box>
+
+      {/* Sección: Usuarios */}
+      <Box mb={5}>
+        <SectionTitle>Usuarios</SectionTitle>
+        <UsuariosSection />
       </Box>
 
       {/* Sección: Integraciones */}

@@ -47,6 +47,7 @@ Al cambiar algo documentado, actualizar el archivo del tema (no este). Una migra
 VITE_SUPABASE_URL=
 VITE_SUPABASE_ANON_KEY=
 VITE_WHATSAPP_SERVICE_URL=   # URL pública del servicio Railway de whatsapp-service
+VITE_GOOGLE_CLIENT_ID=       # Client ID OAuth de Google (público) para el botón "Continuar con Google"
 ```
 
 ## Patrones de diseño establecidos

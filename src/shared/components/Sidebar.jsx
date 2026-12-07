@@ -4,6 +4,7 @@ import ApartmentIcon from '@mui/icons-material/Apartment'
 import OtherHousesIcon from '@mui/icons-material/OtherHouses'
 import GroupIcon from '@mui/icons-material/Group'
 import ReportProblemIcon from '@mui/icons-material/ReportProblem'
+import CampaignIcon from '@mui/icons-material/Campaign'
 import DescriptionIcon from '@mui/icons-material/Description'
 import PermContactCalendarIcon from '@mui/icons-material/PermContactCalendar'
 import LanguageIcon from '@mui/icons-material/Language'
@@ -37,6 +38,7 @@ const BORDER       = 'rgba(16,185,129,0.12)'
 
 const adminItems = [
   { label: 'Consorcios activos', path: '/consorcios', icon: <ApartmentIcon sx={{ fontSize: 18 }} /> },
+  { label: 'Avisos',        path: '/avisos',        icon: <CampaignIcon sx={{ fontSize: 18 }} /> },
   { label: 'Reclamos',      path: '/reclamos',      icon: <ReportProblemIcon sx={{ fontSize: 18 }} /> },
 ]
 
@@ -61,6 +63,10 @@ const contratosItems = [
   { label: 'Contratos', path: '/contratos', icon: <DescriptionIcon sx={{ fontSize: 18 }} /> },
   { label: 'Índices',   path: '/indices',   icon: <ShowChartIcon sx={{ fontSize: 18 }} /> },
 ]
+
+// Gestión de proyectos: oculta en el sidebar para todos los roles (las rutas
+// siguen existiendo). Poner en true para volver a mostrarla.
+const SHOW_PROYECTOS = false
 
 const proyectosItems = [
   { label: 'Proyectos',            path: '/proyectos',        icon: <ConstructionIcon sx={{ fontSize: 18 }} /> },
@@ -160,6 +166,43 @@ function NavItem({ item, active, collapsed, onClick, indented = false }) {
       {button}
     </Tooltip>
   ) : button
+}
+
+// Foto de Google si la hay; si no (o si no carga), las iniciales.
+function UserAvatar({ src, initials }) {
+  const [failed, setFailed] = useState(false)
+  const showImage = src && !failed
+  return (
+    <Box
+      sx={{
+        width: 32,
+        height: 32,
+        borderRadius: '8px',
+        bgcolor: BG_ACTIVE,
+        border: `1px solid ${BORDER}`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        overflow: 'hidden',
+      }}
+    >
+      {showImage ? (
+        <Box
+          component="img"
+          src={src}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        />
+      ) : (
+        <Typography sx={{ fontSize: '0.7rem', fontWeight: 700, color: ACCENT }}>
+          {initials}
+        </Typography>
+      )}
+    </Box>
+  )
 }
 
 export default function Sidebar() {
@@ -269,45 +312,13 @@ export default function Sidebar() {
         {user && (
           collapsed ? (
             <Tooltip title={user.nombre_usuario ?? ''} placement="right">
-              <Box
-                sx={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: '8px',
-                  bgcolor: BG_ACTIVE,
-                  border: `1px solid ${BORDER}`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  mx: 'auto',
-                  mb: 1.25,
-                  cursor: 'default',
-                }}
-              >
-                <Typography sx={{ fontSize: '0.7rem', fontWeight: 700, color: ACCENT }}>
-                  {initials}
-                </Typography>
+              <Box sx={{ mx: 'auto', mb: 1.25, cursor: 'default', width: 32 }}>
+                <UserAvatar src={user.avatar_url} initials={initials} />
               </Box>
             </Tooltip>
           ) : (
             <Box display="flex" alignItems="center" gap={1.25} px={2} pb={1.5}>
-              <Box
-                sx={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: '8px',
-                  bgcolor: BG_ACTIVE,
-                  border: `1px solid ${BORDER}`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Typography sx={{ fontSize: '0.7rem', fontWeight: 700, color: ACCENT }}>
-                  {initials}
-                </Typography>
-              </Box>
+              <UserAvatar src={user.avatar_url} initials={initials} />
               <Box overflow="hidden">
                 <Typography noWrap sx={{ fontSize: '0.8rem', fontWeight: 600, color: TEXT_DEFAULT, lineHeight: 1.2 }}>
                   {user?.nombre_usuario}
@@ -427,12 +438,12 @@ export default function Sidebar() {
               </>
             )}
 
-            {!isInmo && !isOperador && (
+            {SHOW_PROYECTOS && !isInmo && !isOperador && (
               <>
                 {/* Divisor */}
                 <Box sx={{ mx: collapsed ? 1.25 : 2, my: 1.5, height: '1px', bgcolor: BORDER }} />
 
-                {/* Grupo: Gestión de proyectos (oculto para inmo y operador) */}
+                {/* Grupo: Gestión de proyectos (oculto para todos por SHOW_PROYECTOS; antes, solo para inmo y operador) */}
                 {collapsed ? (
                   proyectosItems.map(item => (
                     <NavItem key={item.path} item={item} active={location.pathname === item.path} collapsed={true} onClick={() => navigate(item.path)} />
@@ -475,7 +486,7 @@ export default function Sidebar() {
       >
         {/* Acciones */}
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.75 }}>
-          {(isAdmin || isInmo) && (
+          {(isAdmin || isInmo || isConsorcio) && (
             <Tooltip title="Configuración" placement="top">
               <Box
                 onClick={() => navigate('/configuracion')}

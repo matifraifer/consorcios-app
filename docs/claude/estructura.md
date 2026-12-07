@@ -23,6 +23,7 @@ src/
   pages/
     Login.jsx
     CambiarPassword.jsx           # ruta /cambiar-password — fuera de ProtectedRoute pero requiere sesión; forzada cuando mustChangePassword es true
+    Registro.jsx                  # (src/features/auth/pages) ruta /registro — formulario inicial de cuentas Google sin perfil: crea cliente nuevo o acepta una invitación. Configuración → Usuarios en src/features/auth/components/UsuariosSection.jsx
     Dashboard.jsx                 # CRMSection (hero + consultas web + propiedades + seguimiento + visitas); tabla cobros oculta temporalmente
     Configuracion.jsx             # Config. general (pendiente) + Integraciones (MercadoLibre, ZonaProp) — ruta /configuracion
     Consorcios.jsx                # Drawer detalle + Drawer nuevo consorcio
@@ -34,6 +35,7 @@ src/
     Propietarios.jsx              # Drawer nuevo + Drawer importación Excel masiva
     NuevoPropietario.jsx          # (ruta legacy)
     Reclamos.jsx
+    Avisos.jsx                    # (src/features/avisos/pages) ruta /avisos — grilla de avisos a los vecinos + NuevoAvisoDrawer / AvisoDetalleDrawer (src/features/avisos/components), ver "Avisos a los vecinos" en expensas.md
     NuevoReclamo.jsx
     ReclamoDetalle.jsx
     Expensas.jsx                  # Lista de períodos
@@ -65,6 +67,8 @@ supabase/
     enviar-liquidacion-whatsapp/   # Envío manual, a pedido del admin, del saldo total adeudado por WhatsApp a todas las unidades con teléfono y deuda — botón en ConsorcioDetalle.jsx (tab Liquidaciones). Saldos vía RPC saldos_consorcio
     enviar-liquidacion-email/      # Envío por email (Resend) del saldo total a las unidades activas con email, al cerrar un período — exige usuario logueado del cliente dueño del consorcio. Saldos vía RPC saldos_consorcio
     cargar-gastos-ia/              # Propone gastos de un período a partir de texto/dictado y comprobantes (Claude Haiku 5.5), ver "Carga de gastos con IA y gastos recurrentes"
+    publicar-aviso/                # Crea un aviso a los vecinos (RPC crear_aviso con el JWT del usuario) y lo envía por WhatsApp/email en segundo plano; también reintenta envíos fallidos. Ver "Avisos a los vecinos" en expensas.md
+    aviso-adjunto/                 # Pública (anon) — signed URL de un adjunto de aviso para el Portal del Vecino, validando token/cliente + DNI con portal_avisos
 whatsapp-service/                 # Proceso Node persistente (Baileys) — deployado aparte en Railway, ver sección "Integración WhatsApp"
   src/
     index.js, sessions.js, authState.js, routes.js, supabaseAdmin.js, middleware/auth.js

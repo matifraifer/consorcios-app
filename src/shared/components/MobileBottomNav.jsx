@@ -46,6 +46,7 @@ export default function MobileBottomNav() {
   const isAdmin = user?.rol?.toLowerCase() === 'admin'
   const isInmo = user?.rol?.toLowerCase() === 'inmo'
   const isOperador = user?.rol?.toLowerCase() === 'operador'
+  const isConsorcio = user?.rol?.toLowerCase() === 'consorcio'
   const [moreOpen, setMoreOpen] = useState(false)
 
   // El rol operador no ve la gestión de alquileres (Contratos / Índices)
@@ -53,7 +54,7 @@ export default function MobileBottomNav() {
     ? moreItems.filter(i => !ALQUILERES_PATHS.includes(i.path))
     : moreItems
 
-  const morePaths = visibleMoreItems.map(i => i.path).concat((isAdmin || isInmo) ? ['/configuracion'] : [])
+  const morePaths = visibleMoreItems.map(i => i.path).concat((isAdmin || isInmo || isConsorcio) ? ['/configuracion'] : [])
   const isMoreActive = morePaths.includes(location.pathname)
 
   const activeValue = isMoreActive
@@ -136,7 +137,7 @@ export default function MobileBottomNav() {
               </ListItemButton>
             ))}
 
-            {(isAdmin || isInmo) && (
+            {(isAdmin || isInmo || isConsorcio) && (
               <ListItemButton onClick={() => goTo('/configuracion')}
                 selected={location.pathname === '/configuracion'}
                 sx={{ '&.Mui-selected': { bgcolor: 'rgba(16,185,129,0.08)' } }}

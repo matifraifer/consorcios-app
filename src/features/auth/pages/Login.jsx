@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Navigate, Link as RouterLink } from 'react-router-dom'
 import { Box, TextField, Button, Typography, Alert, CircularProgress, GlobalStyles, Link } from '@mui/material'
 import { useAuth } from '../AuthContext.jsx'
+import GoogleSignInButton from '../components/GoogleSignInButton.jsx'
 
 const loginStyles = (
   <GlobalStyles styles={`
@@ -160,12 +161,13 @@ function useTypewriter(words) {
 }
 
 export default function Login() {
-  const { user, login, loading, error, initializing, mustChangePassword } = useAuth()
+  const { user, login, loading, error, initializing, mustChangePassword, pendingRegistration } = useAuth()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const cyclingWord = useTypewriter(WORDS)
 
   if (initializing) return null
+  if (!user && pendingRegistration) return <Navigate to="/registro" replace />
   // El redirect se resuelve acá (no con un navigate() imperativo en handleSubmit)
   // porque login() actualiza el estado de forma async: recién en el próximo
   // render mustChangePassword refleja el valor correcto.
@@ -532,6 +534,24 @@ export default function Login() {
                 ¿Olvidaste tu contraseña?
               </Link>
             </form>
+
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, my: 3.5 }}>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: '#E5E5E0' }} />
+              <Typography sx={{ fontFamily: "'Poppins', sans-serif", fontSize: 11, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#9CA3AF' }}>
+                o
+              </Typography>
+              <Box sx={{ flex: 1, height: '1px', bgcolor: '#E5E5E0' }} />
+            </Box>
+
+            <GoogleSignInButton disabled={loading} />
+            <Typography
+              sx={{
+                fontFamily: "'Poppins', sans-serif", fontSize: 12, color: '#9CA3AF',
+                textAlign: 'center', mt: 1.25,
+              }}
+            >
+              ¿No tenés cuenta? Ingresá con Google para crearla.
+            </Typography>
           </Box>
 
           {/* Watermark */}
