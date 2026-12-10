@@ -19,6 +19,7 @@ import {
   getWhatsappConversaciones, getWhatsappMensajesConversacion, getWhatsappSesion, iniciarWhatsappChat,
   marcarConversacionWhatsappLeida, sendWhatsappMensaje,
 } from '../services/whatsapp'
+import { suscribirWhatsapp } from '../services/whatsappRealtime'
 import {
   WA, fieldSx, primaryBtnSx, fmtDia, fmtHora, fmtListaHora, fmtTelefono, mergeMensajes, nombreContacto,
   telefonosCoinciden,
@@ -26,8 +27,11 @@ import {
 import ChatAvatar from '../components/whatsapp/ChatAvatar'
 import NuevoChatDialog from '../components/whatsapp/NuevoChatDialog'
 
-const POLL_MS = 5000
-const PAGE    = 50
+// Los cambios llegan por Realtime. El polling queda solo como respaldo (por
+// si Realtime se corta) y se pausa con la pestaña en segundo plano.
+const RESPALDO_MS = 60000
+const SESION_MS   = 30000
+const PAGE        = 50
 const LIST_W  = 320
 const INFO_W  = 300
 // Mensajes del mismo lado con menos de esto entre sí se muestran pegados.
@@ -68,7 +72,6 @@ export default function WhatsApp() {
   const [contactoPropiedades, setContactoPropiedades] = useState([])
   const [loadingPropiedades, setLoadingPropiedades]   = useState(false)
 
-  const pollRef   = useRef(null)
   const bottomRef = useRef(null)
   const scrollRef = useRef(null)
   const inputRef  = useRef(null)
@@ -81,27 +84,63 @@ export default function WhatsApp() {
 
   useEffect(() => { mensajesRef.current = mensajesConv }, [mensajesConv])
 
+  // Actualización: Realtime avisa cuando cambian mensajes o chats y se vuelve
+  // a consultar (con un pequeño debounce para agrupar ráfagas). Con la
+  // pestaña oculta no se consulta nada; al volver, se refresca todo.
   useEffect(() => {
     if (!clienteId) return
     getContactos(clienteId).then(setContactos).catch(() => {})
-    refresh()
-    pollRef.current = setInterval(refresh, POLL_MS)
-    return () => clearInterval(pollRef.current)
+
+    let timerRespaldo = null
+    let timerSesion = null
+    let debounce = null
+
+    const detener = () => {
+      clearInterval(timerRespaldo)
+      clearInterval(timerSesion)
+      clearTimeout(debounce)
+    }
+    const iniciar = () => {
+      detener()
+      refresh()
+      refreshSesion()
+      timerRespaldo = setInterval(refresh, RESPALDO_MS)
+      timerSesion = setInterval(refreshSesion, SESION_MS)
+    }
+    const onVisibilidad = () => (document.hidden ? detener() : iniciar())
+    const onCambio = () => {
+      if (document.hidden) return
+      clearTimeout(debounce)
+      debounce = setTimeout(refresh, 300)
+    }
+
+    const desuscribir = suscribirWhatsapp(clienteId, onCambio)
+    document.addEventListener('visibilitychange', onVisibilidad)
+    if (document.hidden) { refresh(); refreshSesion() } else iniciar()
+
+    return () => {
+      detener()
+      desuscribir()
+      document.removeEventListener('visibilitychange', onVisibilidad)
+    }
   }, [clienteId])
 
   async function refresh() {
     try {
-      const [convs, ses] = await Promise.all([
-        getWhatsappConversaciones(),
-        getWhatsappSesion(clienteId).catch(() => null),
-      ])
-      setConversacionesRaw(convs)
-      setSesion(ses)
+      setConversacionesRaw(await getWhatsappConversaciones())
       await traerNuevos()
     } catch (err) {
       setError(err.message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function refreshSesion() {
+    try {
+      setSesion(await getWhatsappSesion(clienteId))
+    } catch {
+      // Sin estado de sesión la pantalla sigue funcionando; se reintenta en el próximo ciclo.
     }
   }
 

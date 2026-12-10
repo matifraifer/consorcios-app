@@ -7,6 +7,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthContext'
+import { useWhatsappNoLeidos } from '../../features/integraciones/hooks/useWhatsappNoLeidos'
 import { useState } from 'react'
 import {
   NAV_INICIO, NAV_MENSAJERIA, NAV_GROUPS, AYUDA_WHATSAPP_URL,
@@ -57,7 +58,9 @@ function SectionHeader({ label, cls, open, onToggle }) {
   )
 }
 
-function NavItem({ item, active, collapsed, onClick, indented = false }) {
+// badge: número a mostrar (por ej. mensajes sin leer). Expandido va a la
+// derecha del texto; colapsado, como punto sobre el ícono.
+function NavItem({ item, active, collapsed, onClick, indented = false, badge = 0 }) {
   const button = (
     <Box
       onClick={onClick}
@@ -98,8 +101,14 @@ function NavItem({ item, active, collapsed, onClick, indented = false }) {
         }),
       }}
     >
-      <Box sx={{ display: 'flex', flexShrink: 0, color: active ? ACCENT : 'inherit' }}>
+      <Box sx={{ display: 'flex', flexShrink: 0, color: active ? ACCENT : 'inherit', position: 'relative' }}>
         {item.icon}
+        {collapsed && badge > 0 && (
+          <Box sx={{
+            position: 'absolute', top: -3, right: -4, width: 9, height: 9, borderRadius: '50%',
+            bgcolor: ACCENT, border: `2px solid ${BG}`,
+          }} />
+        )}
       </Box>
       {!collapsed && (
         <Typography
@@ -115,11 +124,23 @@ function NavItem({ item, active, collapsed, onClick, indented = false }) {
           {item.label}
         </Typography>
       )}
+      {!collapsed && badge > 0 && (
+        <Box sx={{
+          ml: 'auto', minWidth: 20, height: 20, px: 0.75, borderRadius: '10px',
+          bgcolor: ACCENT, color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        }}>
+          <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, lineHeight: 1, color: 'inherit' }}>
+            {badge > 99 ? '99+' : badge}
+          </Typography>
+        </Box>
+      )}
     </Box>
   )
 
+  const tooltip = badge > 0 ? `${item.label} (${badge} sin leer)` : item.label
+
   return collapsed ? (
-    <Tooltip title={item.label} placement="right" arrow
+    <Tooltip title={tooltip} placement="right" arrow
       slotProps={{ tooltip: { sx: { bgcolor: BG_ACTIVE, color: TEXT_ACTIVE, fontSize: '0.75rem', border: `1px solid ${BORDER}` } }, arrow: { sx: { color: BG_ACTIVE } } }}>
       {button}
     </Tooltip>
@@ -168,6 +189,7 @@ export default function Sidebar() {
   const location  = useLocation()
   const { user, logout } = useAuth()
   const rol = getRol(user)
+  const waNoLeidos = useWhatsappNoLeidos(puedeVerMensajeria(rol))
   const groups = getNavGroups(rol)
   const isActive = path => isPathActive(path, location.pathname, ALL_PATHS)
   const [collapsed, setCollapsed] = useState(false)
@@ -337,6 +359,7 @@ export default function Sidebar() {
             item={toSidebarItem(NAV_MENSAJERIA)}
             active={isActive(NAV_MENSAJERIA.path)}
             collapsed={collapsed}
+            badge={waNoLeidos}
             onClick={() => navigate(NAV_MENSAJERIA.path)}
           />
         </Box>

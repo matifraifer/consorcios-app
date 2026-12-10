@@ -18,13 +18,22 @@ async function whatsappRequest(path, options) {
 }
 
 export async function getWhatsappSesion(cliente_id) {
+  // Columnas explícitas: auth_state (credenciales del número) no es legible
+  // desde el frontend (ver migración 0078).
   const { data, error } = await supabase
     .from('whatsapp_sesiones')
-    .select('*')
+    .select('cliente_id, estado, qr, numero, updated_at')
     .eq('cliente_id', cliente_id)
     .maybeSingle()
   if (error) throw error
   return data
+}
+
+// Mensajes entrantes sin leer del cliente (contador del menú).
+export async function getWhatsappNoLeidos() {
+  const { data, error } = await supabase.rpc('whatsapp_no_leidos')
+  if (error) throw error
+  return data ?? 0
 }
 
 export async function connectWhatsapp(cliente_id) {

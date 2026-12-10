@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  Box, Paper, BottomNavigation, BottomNavigationAction,
+  Badge, Box, Paper, BottomNavigation, BottomNavigationAction,
   Drawer, List, ListItemButton, ListItemIcon, ListItemText, Divider, Typography,
 } from '@mui/material'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
@@ -9,6 +9,7 @@ import LogoutIcon from '@mui/icons-material/Logout'
 import WhatsAppIcon from '@mui/icons-material/WhatsApp'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthContext'
+import { useWhatsappNoLeidos } from '../../features/integraciones/hooks/useWhatsappNoLeidos'
 import {
   NAV_INICIO, NAV_MENSAJERIA, NAV_GROUPS, AYUDA_WHATSAPP_URL,
   getRol, getNavGroups, getMobilePrimaryItems, puedeVerMensajeria, puedeVerConfiguracion, isPathActive,
@@ -24,7 +25,9 @@ const BORDER       = 'rgba(20,43,33,0.10)'
 const ALL_PATHS = [NAV_INICIO, NAV_MENSAJERIA, ...NAV_GROUPS.flatMap(g => g.items)].map(i => i.path)
 const CONFIG_PATH = '/configuracion'
 
-function SheetItem({ label, Icon, active, onClick, iconColor }) {
+const badgeSx = { '& .MuiBadge-badge': { bgcolor: ACCENT, color: 'white', fontSize: '0.62rem', fontWeight: 700, minWidth: 17, height: 17 } }
+
+function SheetItem({ label, Icon, active, onClick, iconColor, badge = 0 }) {
   return (
     <ListItemButton
       onClick={onClick}
@@ -32,7 +35,9 @@ function SheetItem({ label, Icon, active, onClick, iconColor }) {
       sx={{ py: 1, '&.Mui-selected': { bgcolor: ACCENT_SOFT }, '&.Mui-selected:hover': { bgcolor: ACCENT_SOFT } }}
     >
       <ListItemIcon sx={{ minWidth: 40, color: iconColor ?? (active ? ACCENT : TEXT_DEFAULT) }}>
-        <Icon sx={{ fontSize: 21 }} />
+        <Badge badgeContent={badge} max={99} invisible={!badge} sx={badgeSx}>
+          <Icon sx={{ fontSize: 21 }} />
+        </Badge>
       </ListItemIcon>
       <ListItemText
         primary={label}
@@ -70,6 +75,7 @@ export default function MobileBottomNav() {
     .filter(g => g.items.length > 0)
   const mensajeriaEnMas = puedeVerMensajeria(rol) && !primaryPaths.includes(NAV_MENSAJERIA.path)
   const verConfiguracion = puedeVerConfiguracion(rol)
+  const waNoLeidos = useWhatsappNoLeidos(puedeVerMensajeria(rol))
 
   const activePrimary = primaryItems.find(i => isActive(i.path))?.path
   const activeValue = moreOpen ? 'more' : (activePrimary ?? (location.pathname === NAV_INICIO.path ? false : 'more'))
@@ -112,9 +118,17 @@ export default function MobileBottomNav() {
           sx={{ height: 64 }}
         >
           {primaryItems.map(({ path, label, shortLabel, Icon }) => (
-            <BottomNavigationAction key={path} value={path} label={shortLabel ?? label} icon={<Icon />} sx={actionSx} />
+            <BottomNavigationAction
+              key={path} value={path} label={shortLabel ?? label} sx={actionSx}
+              icon={path === NAV_MENSAJERIA.path
+                ? <Badge badgeContent={waNoLeidos} max={99} invisible={!waNoLeidos} sx={badgeSx}><Icon /></Badge>
+                : <Icon />}
+            />
           ))}
-          <BottomNavigationAction label="Más" value="more" icon={<MoreHorizIcon />} sx={actionSx} />
+          <BottomNavigationAction
+            label="Más" value="more" sx={actionSx}
+            icon={<Badge variant="dot" invisible={!(mensajeriaEnMas && waNoLeidos)} sx={badgeSx}><MoreHorizIcon /></Badge>}
+          />
         </BottomNavigation>
       </Paper>
 
@@ -140,7 +154,7 @@ export default function MobileBottomNav() {
 
           {mensajeriaEnMas && (
             <List disablePadding sx={{ mt: 1 }}>
-              <SheetItem label={NAV_MENSAJERIA.label} Icon={NAV_MENSAJERIA.Icon} active={isActive(NAV_MENSAJERIA.path)} onClick={() => goTo(NAV_MENSAJERIA.path)} />
+              <SheetItem label={NAV_MENSAJERIA.label} Icon={NAV_MENSAJERIA.Icon} active={isActive(NAV_MENSAJERIA.path)} badge={waNoLeidos} onClick={() => goTo(NAV_MENSAJERIA.path)} />
             </List>
           )}
 
