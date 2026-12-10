@@ -9,7 +9,8 @@ export const SURFACE_SUNKEN = '#F9FAFB'
 
 export const fieldSx = {
   '& .MuiOutlinedInput-root': {
-    borderRadius: '8px', fontSize: '0.85rem', bgcolor: 'white',
+    // 16px en mobile: Safari iOS hace zoom al enfocar inputs con fuente menor a 16px
+    borderRadius: '8px', fontSize: { xs: '1rem', sm: '0.85rem' }, bgcolor: 'white',
     '& fieldset': { borderColor: BORDER },
     '&:hover fieldset': { borderColor: ACCENT },
     '&.Mui-focused fieldset': { borderColor: ACCENT, borderWidth: 1 },
