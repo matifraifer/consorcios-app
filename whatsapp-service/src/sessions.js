@@ -121,15 +121,79 @@ function chatHabilitado(clienteId, telefono) {
   return chatsPorCliente.get(clienteId)?.get(claveTelefono(telefono)) ?? null
 }
 
-async function registrarChat(clienteId, telefono) {
+// ─── Asignación a usuarios (operadores) ──────────────────────────────────────
+// El asignado de un chat es el del contacto con ese teléfono
+// (contactos.asignado_nombre). Admin e inmo pueden iniciar y escribir en
+// cualquier chat; el operador solo en chats de contactos asignados a él.
+function esOperador(usuario) {
+  return usuario?.rol === 'operador'
+}
+
+function errorPermiso(mensaje) {
+  const err = new Error(mensaje)
+  err.status = 403
+  return err
+}
+
+// Contactos activos del cliente con ese teléfono (por los últimos 8 dígitos;
+// el teléfono se guarda con cualquier formato, así que se filtra acá).
+async function contactosDelTelefono(clienteId, telefono) {
+  const clave = claveTelefono(telefono)
+  const { data, error } = await supabaseAdmin
+    .from('contactos')
+    .select('id, telefono, asignado_nombre, created_at')
+    .eq('cliente_id', clienteId)
+    .eq('activo', true)
+    .not('telefono', 'is', null)
+  if (error) throw error
+  return (data ?? [])
+    .filter((c) => claveTelefono(c.telefono) === clave)
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+}
+
+async function chatEnBase(clienteId, telefono) {
+  const { data, error } = await supabaseAdmin
+    .from('whatsapp_chats')
+    .select('asignado_nombre')
+    .eq('cliente_id', clienteId)
+    .eq('clave', claveTelefono(telefono))
+    .maybeSingle()
+  if (error) throw error
+  return data
+}
+
+// Valida que el usuario pueda usar ese chat y devuelve a quién queda
+// asignado si hay que crearlo.
+async function validarAccesoChat(clienteId, telefono, usuario) {
+  const chat = await chatEnBase(clienteId, telefono)
+  if (esOperador(usuario)) {
+    if (chat) {
+      if (chat.asignado_nombre !== usuario.nombreUsuario) {
+        throw errorPermiso('Este chat está asignado a otro usuario.')
+      }
+      return { asignado: chat.asignado_nombre }
+    }
+    const contactos = await contactosDelTelefono(clienteId, telefono)
+    if (!contactos.some((c) => c.asignado_nombre === usuario.nombreUsuario)) {
+      throw errorPermiso('Solo podés iniciar chats con contactos asignados a vos.')
+    }
+    return { asignado: usuario.nombreUsuario }
+  }
+  if (chat) return { asignado: chat.asignado_nombre }
+  const [contacto] = (await contactosDelTelefono(clienteId, telefono)).filter((c) => c.asignado_nombre)
+  return { asignado: contacto?.asignado_nombre ?? null }
+}
+
+async function registrarChat(clienteId, telefono, asignado = null) {
   const clave = claveTelefono(telefono)
   if (!chatsPorCliente.has(clienteId)) chatsPorCliente.set(clienteId, new Map())
   const chats = chatsPorCliente.get(clienteId)
   if (chats.has(clave)) return
 
+  // ignoreDuplicates: si el chat ya existe, no se le cambia la asignación.
   const { error } = await supabaseAdmin
     .from('whatsapp_chats')
-    .upsert({ cliente_id: clienteId, clave, telefono }, { onConflict: 'cliente_id,clave', ignoreDuplicates: true })
+    .upsert({ cliente_id: clienteId, clave, telefono, asignado_nombre: asignado }, { onConflict: 'cliente_id,clave', ignoreDuplicates: true })
   if (error) throw error
   // Si ya existía en la base (otro proceso / cache vacía), respeta su flag.
   const { data } = await supabaseAdmin
@@ -307,8 +371,21 @@ function socketConectado(clienteId) {
 // No armamos el JID a mano: WhatsApp normaliza del lado del servidor casos
 // raros como el "9" de celular en Argentina. onWhatsApp() devuelve el JID
 // real si el numero esta registrado.
+// Números argentinos cargados sin código de país (muchos contactos están así):
+//   2644159466     (10 dígitos)          -> 5492644159466
+//   02644159466    (0 + 10 dígitos)      -> 5492644159466
+//   542644159466   (54 sin el 9 + 10)    -> 5492644159466
+// Con el 15 en el medio no se puede corregir de forma confiable: queda igual.
+export function normalizarTelefonoAR(telefono) {
+  const d = (telefono || '').replace(/\D/g, '')
+  if (/^\d{10}$/.test(d)) return `549${d}`
+  if (/^0\d{10}$/.test(d)) return `549${d.slice(1)}`
+  if (/^54[1-8]\d{9}$/.test(d)) return `549${d.slice(2)}`
+  return d
+}
+
 async function resolverJid(sock, clienteId, telefono) {
-  const digits = (telefono || '').replace(/\D/g, '')
+  const digits = normalizarTelefonoAR(telefono)
   const [lookup] = (digits && (await sock.onWhatsApp(digits))) || []
   console.log(`[wa:${clienteId}] onWhatsApp(${digits}) ->`, lookup)
   if (!lookup?.exists) {
@@ -323,20 +400,24 @@ async function resolverJid(sock, clienteId, telefono) {
 // "Iniciar chat" en /whatsapp: valida el número y habilita el chat. Desde
 // ahí se guardan sus mensajes; los anteriores se le piden al celular con el
 // primer mensaje que llegue o se envíe (pedirHistorial).
-export async function iniciarChat(clienteId, telefono) {
+// El operador solo puede iniciar chats con contactos asignados a él; el chat
+// queda asignado al asignado del contacto.
+export async function iniciarChat(clienteId, telefono, usuario) {
   const sock = socketConectado(clienteId)
+  const { asignado } = await validarAccesoChat(clienteId, telefono, usuario)
   const { numero } = await resolverJid(sock, clienteId, telefono)
-  await registrarChat(clienteId, numero)
+  await registrarChat(clienteId, numero, asignado)
   return { telefono: numero }
 }
 
-export async function sendMessage(clienteId, telefono, body) {
+export async function sendMessage(clienteId, telefono, body, usuario) {
   const sock = socketConectado(clienteId)
+  const { asignado } = await validarAccesoChat(clienteId, telefono, usuario)
   const { jid, numero } = await resolverJid(sock, clienteId, telefono)
 
   // Enviar desde la app habilita el chat (antes de enviar, para que el
   // messages.upsert del propio mensaje ya lo encuentre habilitado).
-  await registrarChat(clienteId, numero)
+  await registrarChat(clienteId, numero, asignado)
 
   const sent = await sock.sendMessage(jid, { text: body })
 

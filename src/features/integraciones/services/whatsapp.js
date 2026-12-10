@@ -60,6 +60,16 @@ export async function iniciarWhatsappChat(cliente_id, telefono) {
   })
 }
 
+// Reasigna un chat (y los contactos con ese teléfono) a un usuario, o lo deja
+// sin asignar con null. Solo admin / inmo (lo valida la RPC).
+export async function asignarWhatsappChat(telefono, asignadoNombre) {
+  const { error } = await supabase.rpc('whatsapp_asignar_chat', {
+    p_telefono: telefono,
+    p_asignado: asignadoNombre || null,
+  })
+  if (error) throw error
+}
+
 // Una fila por conversación (último mensaje + no leídos). El cliente sale de
 // la sesión (current_cliente_id) dentro de la RPC.
 export async function getWhatsappConversaciones() {

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Alert, Box, Button, Chip, CircularProgress, IconButton, TextField, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, Chip, CircularProgress, Drawer, IconButton, MenuItem, Select, TextField, Tooltip, Typography,
+  useMediaQuery,
 } from '@mui/material'
 import { useTheme } from '@mui/material/styles'
 import SendIcon from '@mui/icons-material/Send'
@@ -10,14 +11,14 @@ import SearchIcon from '@mui/icons-material/Search'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined'
-import PersonOutlineIcon from '@mui/icons-material/PersonOutline'
-import HomeWorkOutlinedIcon from '@mui/icons-material/HomeWorkOutlined'
+import CloseIcon from '@mui/icons-material/Close'
 import { useAuth } from '../../auth/AuthContext.jsx'
+import { getUsuarios } from '../../auth/services/auth'
 import { getContactoPropiedades, getContactos } from '../../crm/services/crm'
-import { tipoContactoMeta } from '../../crm/constants/contactos'
+import { getRol } from '../../../shared/navigation'
 import {
-  getWhatsappConversaciones, getWhatsappMensajesConversacion, getWhatsappSesion, iniciarWhatsappChat,
-  marcarConversacionWhatsappLeida, sendWhatsappMensaje,
+  asignarWhatsappChat, getWhatsappConversaciones, getWhatsappMensajesConversacion, getWhatsappSesion,
+  iniciarWhatsappChat, marcarConversacionWhatsappLeida, sendWhatsappMensaje,
 } from '../services/whatsapp'
 import { suscribirWhatsapp } from '../services/whatsappRealtime'
 import {
@@ -26,6 +27,7 @@ import {
 } from '../utils/whatsapp'
 import ChatAvatar from '../components/whatsapp/ChatAvatar'
 import NuevoChatDialog from '../components/whatsapp/NuevoChatDialog'
+import ContactoResumen from '../components/whatsapp/ContactoResumen'
 
 // Los cambios llegan por Realtime. El polling queda solo como respaldo (por
 // si Realtime se corta) y se pausa con la pestaña en segundo plano.
@@ -42,8 +44,14 @@ function tituloConversacion(c) {
 }
 
 export default function WhatsApp() {
-  const { clienteId } = useAuth()
+  const { clienteId, user } = useAuth()
   const navigate = useNavigate()
+  // admin e inmo ven todos los chats y pueden reasignarlos; el operador solo
+  // ve (por RLS) y puede iniciar los chats asignados a él.
+  const rol = getRol(user)
+  const esOperador = rol === 'operador'
+  const puedeAsignar = rol === 'admin' || rol === 'inmo'
+  const yo = user?.nombre_usuario ?? ''
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
   const isWide   = useMediaQuery(theme.breakpoints.up('lg'))
@@ -72,8 +80,15 @@ export default function WhatsApp() {
   const [contactoPropiedades, setContactoPropiedades] = useState([])
   const [loadingPropiedades, setLoadingPropiedades]   = useState(false)
 
-  const bottomRef = useRef(null)
+  const [usuarios, setUsuarios]       = useState([])
+  const [asignando, setAsignando]     = useState(false)
+  const [resumenOpen, setResumenOpen] = useState(false)
+
   const scrollRef = useRef(null)
+  // true si el usuario está viendo el final de la conversación: mientras
+  // lo esté, cualquier cambio (mensaje nuevo o mensajes anteriores que llegan
+  // del celular) la mantiene abajo.
+  const pegadoAbajoRef = useRef(true)
   const inputRef  = useRef(null)
   // El polling corre en un setInterval creado una sola vez: lee la
   // conversación abierta y sus mensajes desde refs, no desde el state.
@@ -90,6 +105,9 @@ export default function WhatsApp() {
   useEffect(() => {
     if (!clienteId) return
     getContactos(clienteId).then(setContactos).catch(() => {})
+    getUsuarios(clienteId)
+      .then(us => setUsuarios((us ?? []).filter(u => (u.rol ?? '').toLowerCase() !== 'consorcio')))
+      .catch(() => {})
 
     let timerRespaldo = null
     let timerSesion = null
@@ -151,6 +169,14 @@ export default function WhatsApp() {
     const desdeId = mensajesRef.current.reduce((max, m) => Math.max(max, m.id), 0)
     const nuevos = await getWhatsappMensajesConversacion(tel, { desdeId })
     if (selectedRef.current !== tel || !nuevos.length) return
+    // Pueden ser mensajes ANTERIORES (los que manda el celular al pedirle el
+    // historial) y se insertan arriba. Si el usuario no está al final, se
+    // conserva lo que está viendo; si está al final, se queda abajo.
+    const ultimo = mensajesRef.current[mensajesRef.current.length - 1]
+    const llegaronAnteriores = !!ultimo && nuevos.some(n => new Date(n.created_at) < new Date(ultimo.created_at))
+    if (llegaronAnteriores && !pegadoAbajoRef.current) {
+      altoPrevioRef.current = scrollRef.current?.scrollHeight ?? null
+    }
     setMensajesConv(prev => mergeMensajes(prev, nuevos))
   }
 
@@ -159,6 +185,8 @@ export default function WhatsApp() {
     selectedRef.current = selectedTelefono
     cargadaRef.current = null
     mensajesRef.current = []
+    pegadoAbajoRef.current = true
+    altoPrevioRef.current = null
     setMensajesConv([])
     setHayAnteriores(false)
     setTexto('')
@@ -195,14 +223,26 @@ export default function WhatsApp() {
     }
   }
 
-  // Después de agregar mensajes anteriores arriba, mantiene a la vista lo que
-  // se estaba leyendo (si no, el contenido "salta" hacia abajo).
+  // Posición del scroll después de cada cambio en los mensajes (antes de que
+  // se pinte, para que no se vea el salto):
+  //   - se agregaron mensajes arriba y el usuario estaba leyendo más arriba:
+  //     se compensa la altura agregada para que siga viendo lo mismo;
+  //   - el usuario estaba al final: queda al final.
   useLayoutEffect(() => {
     const cont = scrollRef.current
-    if (altoPrevioRef.current == null || !cont) return
-    cont.scrollTop += cont.scrollHeight - altoPrevioRef.current
-    altoPrevioRef.current = null
-  }, [mensajesConv])
+    if (!cont) return
+    if (altoPrevioRef.current != null) {
+      cont.scrollTop += cont.scrollHeight - altoPrevioRef.current
+      altoPrevioRef.current = null
+    } else if (pegadoAbajoRef.current) {
+      cont.scrollTop = cont.scrollHeight
+    }
+  }, [mensajesConv, loadingConv])
+
+  function onScrollMensajes(e) {
+    const el = e.currentTarget
+    pegadoAbajoRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  }
 
   const conversaciones = useMemo(() => conversacionesRaw.map(c => ({
     ...c,
@@ -226,13 +266,6 @@ export default function WhatsApp() {
   const contactoActual = conversacionActual?.contacto
     ?? (selectedTelefono ? contactos.find(c => telefonosCoinciden(c.telefono, selectedTelefono)) : null)
     ?? null
-
-  // Baja al final al abrir una conversación o cuando llega un mensaje nuevo
-  // (no al cargar anteriores: ahí el último mensaje no cambia).
-  const ultimoId = mensajesConv[mensajesConv.length - 1]?.id
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: 'end' })
-  }, [ultimoId, selectedTelefono])
 
   // Marca como leídos los mensajes entrantes de la conversación abierta
   // (al abrirla, y de nuevo si llega uno nuevo mientras sigue abierta).
@@ -271,6 +304,23 @@ export default function WhatsApp() {
     setTimeout(() => inputRef.current?.focus(), 0)
   }
 
+  // Reasigna el chat abierto (y el contacto con ese teléfono). Solo admin/inmo.
+  async function cambiarAsignacion(nuevo) {
+    if (!selectedTelefono || asignando) return
+    setAsignando(true)
+    setError(null)
+    try {
+      await asignarWhatsappChat(selectedTelefono, nuevo || null)
+      const [convs, cts] = await Promise.all([getWhatsappConversaciones(), getContactos(clienteId)])
+      setConversacionesRaw(convs)
+      setContactos(cts)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setAsignando(false)
+    }
+  }
+
   async function handleSend() {
     const body = texto.trim()
     if (!selectedTelefono || !body || sending) return
@@ -279,6 +329,7 @@ export default function WhatsApp() {
     try {
       await sendWhatsappMensaje(clienteId, selectedTelefono, body)
       setTexto('')
+      pegadoAbajoRef.current = true // al enviar, siempre se ve el mensaje propio
       await refresh()
     } catch (err) {
       setError(err.message)
@@ -463,15 +514,58 @@ export default function WhatsApp() {
               <ArrowBackIcon sx={{ fontSize: 20 }} />
             </IconButton>
           )}
-          <ChatAvatar contacto={contactoActual} telefono={selectedTelefono} size={38} />
-          <Box minWidth={0} flex={1}>
-            <Typography noWrap sx={{ fontSize: '0.92rem', fontWeight: 700, color: WA.ink }}>
-              {nombre || fmtTelefono(selectedTelefono)}
-            </Typography>
-            <Typography noWrap sx={{ fontSize: '0.72rem', color: WA.muted }}>
-              {nombre ? fmtTelefono(selectedTelefono) : 'No está en tus contactos'}
-            </Typography>
+          <Box
+            component="button" type="button" onClick={() => setResumenOpen(true)}
+            aria-label="Ver resumen del contacto"
+            sx={{
+              all: 'unset', boxSizing: 'border-box', cursor: 'pointer', minWidth: 0, flex: 1,
+              display: 'flex', alignItems: 'center', gap: 1.25, borderRadius: '8px', px: 0.5, py: 0.25, mx: -0.5,
+              '&:hover .nombre-chat': { textDecoration: 'underline' },
+              '&:focus-visible': { outline: `2px solid ${WA.accent}`, outlineOffset: 1 },
+            }}
+          >
+            <ChatAvatar contacto={contactoActual} telefono={selectedTelefono} size={38} />
+            <Box minWidth={0}>
+              <Typography noWrap className="nombre-chat" sx={{ fontSize: '0.92rem', fontWeight: 700, color: WA.ink }}>
+                {nombre || fmtTelefono(selectedTelefono)}
+              </Typography>
+              <Typography noWrap sx={{ fontSize: '0.72rem', color: WA.muted }}>
+                {nombre ? fmtTelefono(selectedTelefono) : 'No está en tus contactos'}
+              </Typography>
+            </Box>
           </Box>
+
+          {/* Asignación: admin/inmo la cambian; el operador solo la ve si no es él */}
+          {puedeAsignar ? (
+              <Select
+                size="small" displayEmpty
+                value={conversacionActual?.asignado_nombre ?? ''}
+                onChange={e => { if (!asignando) cambiarAsignacion(e.target.value) }}
+                disabled={!conversacionActual}
+                title="Usuario asignado a este chat y al contacto"
+                renderValue={v => (
+                  <Box display="flex" alignItems="center" gap={0.75}>
+                    {asignando && <CircularProgress size={12} sx={{ color: WA.accent }} />}
+                    <span>{v ? `Asignado a ${v}` : 'Sin asignar'}</span>
+                  </Box>
+                )}
+                sx={{
+                  flexShrink: 0, maxWidth: { xs: 150, sm: 220 }, fontSize: '0.76rem', borderRadius: '8px',
+                  color: conversacionActual?.asignado_nombre ? WA.ink : WA.muted,
+                  '& .MuiSelect-select': { py: 0.75 },
+                  '& fieldset': { borderColor: WA.line },
+                  '&:hover fieldset': { borderColor: `${WA.accent} !important` },
+                  '&.Mui-focused fieldset': { borderColor: `${WA.accent} !important`, borderWidth: '1px !important' },
+                }}
+              >
+                <MenuItem value="" sx={{ fontSize: '0.82rem', color: WA.muted }}>Sin asignar</MenuItem>
+                {usuarios.map(u => (
+                  <MenuItem key={u.id} value={u.nombre_usuario} sx={{ fontSize: '0.82rem' }}>
+                    {u.nombre_usuario}{u.nombre_usuario === yo ? ' (vos)' : ''}
+                  </MenuItem>
+                ))}
+              </Select>
+          ) : null}
           {!isMobile && isWide && (
             <Tooltip title={infoOpen ? 'Ocultar datos del contacto' : 'Ver datos del contacto'}>
               <IconButton
@@ -487,6 +581,7 @@ export default function WhatsApp() {
 
         <Box
           ref={scrollRef}
+          onScroll={onScrollMensajes}
           sx={{ flex: 1, overflowY: 'auto', bgcolor: WA.canvas, px: { xs: 1.5, sm: 3 }, py: 2, display: 'flex', flexDirection: 'column' }}
         >
           {hayAnteriores && (
@@ -523,7 +618,6 @@ export default function WhatsApp() {
               <Burbuja key={item.key} m={item.m} pegado={item.pegado} />
             ))
           )}
-          <div ref={bottomRef} />
         </Box>
 
         <Box sx={{ borderTop: `1px solid ${WA.line}`, bgcolor: 'white', px: 1.5, py: 1.25, flexShrink: 0 }}>
@@ -571,88 +665,19 @@ export default function WhatsApp() {
   })()
 
   // ─── Columna: datos del contacto ────────────────────────────────────────────
+  const resumenContacto = selectedTelefono ? (
+    <ContactoResumen
+      contacto={contactoActual}
+      telefono={selectedTelefono}
+      asignadoNombre={conversacionActual?.asignado_nombre ?? null}
+      propiedades={contactoPropiedades}
+      loadingPropiedades={loadingPropiedades}
+    />
+  ) : null
+
   const columnaInfo = !mostrarInfo ? null : (
     <Box sx={{ width: INFO_W, flexShrink: 0, borderLeft: `1px solid ${WA.line}`, overflowY: 'auto', bgcolor: 'white' }}>
-      {!contactoActual ? (
-        <Box display="flex" flexDirection="column" alignItems="center" textAlign="center" gap={1} px={3} pt={5}>
-          <PersonOutlineIcon sx={{ fontSize: 30, color: '#D1D5DB' }} />
-          <Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: WA.ink }}>Sin contacto vinculado</Typography>
-          <Typography sx={{ fontSize: '0.76rem', color: WA.muted }}>
-            Ningún contacto tiene cargado el número {fmtTelefono(selectedTelefono)}. Cargalo en Contactos para ver acá sus datos y propiedades.
-          </Typography>
-        </Box>
-      ) : (
-        <>
-          <Box display="flex" flexDirection="column" alignItems="center" textAlign="center" px={2.5} pt={3} pb={2.5} sx={{ borderBottom: `1px solid ${WA.line}` }}>
-            <ChatAvatar contacto={contactoActual} telefono={selectedTelefono} size={60} />
-            <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: WA.ink, mt: 1.25 }}>
-              {nombreContacto(contactoActual)}
-            </Typography>
-            <Typography sx={{ fontSize: '0.78rem', color: WA.muted }}>{fmtTelefono(contactoActual.telefono)}</Typography>
-            {contactoActual.email && (
-              <Typography sx={{ fontSize: '0.78rem', color: WA.muted, wordBreak: 'break-all' }}>{contactoActual.email}</Typography>
-            )}
-            {contactoActual.tipos?.length > 0 && (
-              <Box display="flex" gap={0.5} flexWrap="wrap" justifyContent="center" mt={1.25}>
-                {contactoActual.tipos.map(t => {
-                  const meta = tipoContactoMeta(t)
-                  return (
-                    <Chip key={t} label={t} size="small" variant="outlined" sx={{
-                      fontSize: '0.68rem', fontWeight: 600, height: 22,
-                      color: meta.color, bgcolor: meta.bg, borderColor: meta.border,
-                    }} />
-                  )
-                })}
-              </Box>
-            )}
-          </Box>
-
-          {(contactoActual.tipo_operacion || contactoActual.presupuesto || contactoActual.zona_interes?.length > 0) && (
-            <InfoSeccion titulo="Qué busca">
-              {contactoActual.tipo_operacion && (
-                <InfoFila etiqueta="Operación" valor={contactoActual.tipo_operacion} />
-              )}
-              {contactoActual.presupuesto && (
-                <InfoFila
-                  etiqueta="Presupuesto"
-                  valor={`${contactoActual.moneda_presupuesto ?? ''} ${Number(contactoActual.presupuesto).toLocaleString('es-AR')}`.trim()}
-                />
-              )}
-              {contactoActual.zona_interes?.length > 0 && (
-                <Box display="flex" gap={0.5} flexWrap="wrap" mt={0.75}>
-                  {contactoActual.zona_interes.map(z => (
-                    <Chip key={z} label={z} size="small" sx={{ fontSize: '0.68rem', height: 22, color: WA.muted, bgcolor: '#F9FAFB', border: `1px solid ${WA.line}` }} />
-                  ))}
-                </Box>
-              )}
-            </InfoSeccion>
-          )}
-
-          <InfoSeccion titulo="Propiedades vinculadas">
-            {loadingPropiedades ? (
-              <Box display="flex" justifyContent="center" py={1.5}>
-                <CircularProgress size={16} sx={{ color: WA.accent }} />
-              </Box>
-            ) : contactoPropiedades.length === 0 ? (
-              <Typography sx={{ fontSize: '0.78rem', color: WA.faint }}>No tiene propiedades vinculadas.</Typography>
-            ) : (
-              <Box display="flex" flexDirection="column" gap={0.75}>
-                {contactoPropiedades.map(p => (
-                  <Box key={p.id} sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', border: `1px solid ${WA.line}`, borderRadius: '8px', px: 1.25, py: 1 }}>
-                    <HomeWorkOutlinedIcon sx={{ fontSize: 16, color: WA.accent, mt: 0.25 }} />
-                    <Box minWidth={0}>
-                      <Typography noWrap sx={{ fontSize: '0.8rem', fontWeight: 600, color: WA.ink }}>{p.titulo}</Typography>
-                      <Typography sx={{ fontSize: '0.7rem', color: WA.muted }}>
-                        {[p.localidad, p.tipo_operacion].filter(Boolean).join(', ')}
-                      </Typography>
-                    </Box>
-                  </Box>
-                ))}
-              </Box>
-            )}
-          </InfoSeccion>
-        </>
-      )}
+      {resumenContacto}
     </Box>
   )
 
@@ -676,7 +701,25 @@ export default function WhatsApp() {
         contactos={contactos}
         conversaciones={conversaciones}
         onIniciar={iniciarChat}
+        esOperador={esOperador}
+        yo={yo}
       />
+
+      {/* Resumen del contacto: se abre tocando el nombre del chat */}
+      <Drawer
+        anchor="right" open={resumenOpen && !!selectedTelefono} onClose={() => setResumenOpen(false)}
+        PaperProps={{ sx: { width: { xs: '100%', sm: 380 } } }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 2.5, py: 1.5, borderBottom: `1px solid ${WA.line}` }}>
+          <Typography component="h2" sx={{ fontSize: '1rem', fontWeight: 700, color: WA.ink }}>Resumen del contacto</Typography>
+          <IconButton size="small" onClick={() => setResumenOpen(false)} aria-label="Cerrar">
+            <CloseIcon sx={{ fontSize: 18 }} />
+          </IconButton>
+        </Box>
+        <Box sx={{ overflowY: 'auto', flex: 1 }}>
+          {resumenContacto}
+        </Box>
+      </Drawer>
     </Box>
   )
 }
@@ -737,24 +780,6 @@ function Burbuja({ m, pegado }) {
           {fmtHora(m.created_at)}
         </Typography>
       </Box>
-    </Box>
-  )
-}
-
-function InfoSeccion({ titulo, children }) {
-  return (
-    <Box sx={{ px: 2.5, py: 2, borderBottom: `1px solid ${WA.line}` }}>
-      <Typography component="h3" sx={{ fontSize: '0.8rem', fontWeight: 700, color: WA.ink, mb: 1 }}>{titulo}</Typography>
-      {children}
-    </Box>
-  )
-}
-
-function InfoFila({ etiqueta, valor }) {
-  return (
-    <Box display="flex" justifyContent="space-between" gap={1} py={0.25}>
-      <Typography sx={{ fontSize: '0.78rem', color: WA.muted }}>{etiqueta}</Typography>
-      <Typography sx={{ fontSize: '0.78rem', fontWeight: 600, color: WA.ink, textAlign: 'right' }}>{valor}</Typography>
     </Box>
   )
 }

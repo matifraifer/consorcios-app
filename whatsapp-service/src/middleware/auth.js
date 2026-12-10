@@ -13,7 +13,7 @@ export async function requireClienteAccess(req, res, next) {
 
   const { data: perfil } = await supabaseAdmin
     .from('usuarios')
-    .select('cliente_id')
+    .select('cliente_id, rol, nombre_usuario')
     .eq('auth_user_id', user.id)
     .maybeSingle()
 
@@ -21,5 +21,7 @@ export async function requireClienteAccess(req, res, next) {
     return res.status(403).json({ error: 'No autorizado para este cliente' })
   }
 
+  // Lo usan las rutas que distinguen al operador (solo chats asignados a él).
+  req.usuario = { rol: (perfil.rol ?? '').toLowerCase(), nombreUsuario: perfil.nombre_usuario }
   next()
 }

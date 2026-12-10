@@ -15,7 +15,9 @@ const MAX_FILAS = 100
 
 // Elegir con quién iniciar un chat: contactos del CRM con teléfono cargado,
 // o un número que no está en contactos (si se escribe uno completo).
-export default function NuevoChatDialog({ open, onClose, contactos, conversaciones, onIniciar }) {
+// Operador: solo sus contactos asignados y sin números sueltos (el servicio
+// también lo valida).
+export default function NuevoChatDialog({ open, onClose, contactos, conversaciones, onIniciar, esOperador = false, yo = '' }) {
   const theme = useTheme()
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'))
 
@@ -31,8 +33,9 @@ export default function NuevoChatDialog({ open, onClose, contactos, conversacion
   }, [open])
 
   const conTelefono = useMemo(
-    () => contactos.filter(c => soloDigitos(c.telefono).length >= 8),
-    [contactos],
+    () => contactos.filter(c =>
+      soloDigitos(c.telefono).length >= 8 && (!esOperador || c.asignado_nombre === yo)),
+    [contactos, esOperador, yo],
   )
 
   const filtrados = useMemo(() => {
@@ -47,9 +50,9 @@ export default function NuevoChatDialog({ open, onClose, contactos, conversacion
   // Número escrito a mano que no coincide con ningún contacto.
   const numeroSuelto = useMemo(() => {
     const d = soloDigitos(busqueda)
-    if (d.length < 8 || /[a-z]/i.test(busqueda)) return null
+    if (esOperador || d.length < 8 || /[a-z]/i.test(busqueda)) return null
     return conTelefono.some(c => telefonosCoinciden(c.telefono, d)) ? null : d
-  }, [busqueda, conTelefono])
+  }, [busqueda, conTelefono, esOperador])
 
   const tieneChat = (telefono) => conversaciones.some(c => telefonosCoinciden(c.telefono, telefono))
 
@@ -86,7 +89,7 @@ export default function NuevoChatDialog({ open, onClose, contactos, conversacion
       <Box sx={{ px: 2.5, pb: 1.5 }}>
         <TextField
           autoFocus fullWidth size="small"
-          placeholder="Buscar por nombre o escribir un número"
+          placeholder={esOperador ? 'Buscar entre tus contactos' : 'Buscar por nombre o escribir un número'}
           value={busqueda} onChange={e => setBusqueda(e.target.value)}
           onKeyDown={e => {
             if (e.key !== 'Enter') return
@@ -127,6 +130,7 @@ export default function NuevoChatDialog({ open, onClose, contactos, conversacion
             avatar={<ChatAvatar contacto={c} telefono={c.telefono} size={38} />}
             titulo={nombreContacto(c) || fmtTelefono(c.telefono)}
             detalle={fmtTelefono(c.telefono)}
+            nota={esOperador ? null : (c.asignado_nombre ? `Asignado a ${c.asignado_nombre}` : 'Sin asignar')}
             extra={tieneChat(c.telefono) ? 'Ya tiene chat' : (c.tipos?.[0] ?? null)}
             extraActivo={tieneChat(c.telefono)}
           />
@@ -135,10 +139,14 @@ export default function NuevoChatDialog({ open, onClose, contactos, conversacion
         {!numeroSuelto && filtrados.length === 0 && (
           <Box sx={{ px: 3, py: 5, textAlign: 'center' }}>
             <Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: WA.ink, mb: 0.5 }}>
-              {conTelefono.length === 0 ? 'No hay contactos con teléfono' : 'Ningún contacto coincide'}
+              {conTelefono.length === 0
+                ? (esOperador ? 'No tenés contactos asignados con teléfono' : 'No hay contactos con teléfono')
+                : 'Ningún contacto coincide'}
             </Typography>
             <Typography sx={{ fontSize: '0.78rem', color: WA.muted }}>
-              Escribí el número completo con característica, por ejemplo 2644123456, para iniciar el chat igual.
+              {esOperador
+                ? 'Solo podés iniciar chats con contactos asignados a vos. Pedile a un administrador que te asigne el contacto.'
+                : 'Escribí el número completo con característica, por ejemplo 2644123456, para iniciar el chat igual.'}
             </Typography>
           </Box>
         )}
@@ -153,7 +161,7 @@ export default function NuevoChatDialog({ open, onClose, contactos, conversacion
   )
 }
 
-function FilaChat({ onClick, cargando, deshabilitado, avatar, titulo, detalle, extra, extraActivo }) {
+function FilaChat({ onClick, cargando, deshabilitado, avatar, titulo, detalle, nota, extra, extraActivo }) {
   return (
     <Box
       component="button" type="button" role="listitem"
@@ -170,6 +178,7 @@ function FilaChat({ onClick, cargando, deshabilitado, avatar, titulo, detalle, e
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography noWrap sx={{ fontSize: '0.86rem', fontWeight: 600, color: WA.ink }}>{titulo}</Typography>
         <Typography noWrap sx={{ fontSize: '0.75rem', color: WA.muted }}>{detalle}</Typography>
+        {nota && <Typography noWrap sx={{ fontSize: '0.7rem', color: WA.faint }}>{nota}</Typography>}
       </Box>
       {cargando ? (
         <CircularProgress size={16} sx={{ color: WA.accent }} />

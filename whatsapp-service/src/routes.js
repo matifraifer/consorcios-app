@@ -48,7 +48,7 @@ router.post('/sessions/:clienteId/chats', requireClienteAccess, async (req, res)
   const { telefono } = req.body ?? {}
   if (!telefono) return res.status(400).json({ error: 'Falta telefono' })
   try {
-    res.json(await iniciarChat(req.params.clienteId, telefono))
+    res.json(await iniciarChat(req.params.clienteId, telefono, req.usuario))
   } catch (err) {
     console.error(`[wa:${req.params.clienteId}] error en ${req.path}`, err)
     res.status(err.status ?? 500).json({ error: err.message })
@@ -65,7 +65,7 @@ router.post('/sessions/:clienteId/send', requireClienteAccess, async (req, res) 
   }
 
   try {
-    await sendMessage(req.params.clienteId, telefono, body)
+    await sendMessage(req.params.clienteId, telefono, body, req.usuario)
     res.json({ ok: true })
   } catch (err) {
     console.error(`[wa:${req.params.clienteId}] error en ${req.path}`, err)
