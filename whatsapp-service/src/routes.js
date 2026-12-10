@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { requireClienteAccess } from './middleware/auth.js'
-import { startSession, stopSession, sendMessage } from './sessions.js'
+import { startSession, stopSession, sendMessage, iniciarChat } from './sessions.js'
 
 const router = Router()
 
@@ -39,6 +39,19 @@ router.post('/sessions/:clienteId/disconnect', requireClienteAccess, async (req,
   } catch (err) {
     console.error(`[wa:${req.params.clienteId}] error en ${req.path}`, err)
     res.status(500).json({ error: err.message })
+  }
+})
+
+// Habilita un chat (solo los habilitados se guardan en la base) y devuelve
+// el número normalizado que usa WhatsApp (ej. 549...).
+router.post('/sessions/:clienteId/chats', requireClienteAccess, async (req, res) => {
+  const { telefono } = req.body ?? {}
+  if (!telefono) return res.status(400).json({ error: 'Falta telefono' })
+  try {
+    res.json(await iniciarChat(req.params.clienteId, telefono))
+  } catch (err) {
+    console.error(`[wa:${req.params.clienteId}] error en ${req.path}`, err)
+    res.status(err.status ?? 500).json({ error: err.message })
   }
 })
 
