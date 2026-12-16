@@ -21,6 +21,7 @@ import { getClienteConfig, getMetricasPropiedad, getPropiedadImagenes, getPublic
 import DocumentacionRespaldatoriaSection from '../../../shared/components/DocumentacionRespaldatoriaSection'
 import { generarReportePropiedad } from '../services/reportePropiedad.js'
 import { tipoContactoMeta } from '../../crm/constants/contactos'
+import CompraSanJuanPanel from '../../integraciones/components/CompraSanJuanPanel'
 
 const ACCENT       = '#065F46'
 const ACCENT_LIGHT = '#ECFDF5'
@@ -318,7 +319,7 @@ function ImageGallery({ propiedadId }) {
 }
 
 // ── Componente principal ───────────────────────────────────────────────────
-export default function PropiedadDetalleDrawer({ open, onClose, propiedad, onEdit, onBaja, onReactivar, userRole, clienteId }) {
+export default function PropiedadDetalleDrawer({ open, onClose, propiedad, onEdit, onBaja, onReactivar, userRole, clienteId, onCesjActualizada }) {
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
   const [copied, setCopied]           = useState(false)
@@ -483,6 +484,9 @@ export default function PropiedadDetalleDrawer({ open, onClose, propiedad, onEdi
         >
           {downloadingReporte ? 'Generando reporte...' : 'Descargar reporte'}
         </Button>
+
+        {/* Publicación en Compra en San Juan (solo si la integración está conectada) */}
+        <CompraSanJuanPanel propiedad={propiedad} onActualizada={onCesjActualizada} />
       </Box>
 
       {/* Contenido */}

@@ -590,6 +590,10 @@ export default function Propiedades() {
         onReactivar={handleReactivar}
         userRole={user?.rol}
         clienteId={clienteId}
+        onCesjActualizada={campos => {
+          setDetalleTarget(p => (p ? { ...p, ...campos } : p))
+          setPropiedades(prev => prev.map(p => (p.id === detalleTarget?.id ? { ...p, ...campos } : p)))
+        }}
       />
 
       {/* ── Dialog Baja ── */}

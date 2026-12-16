@@ -11,6 +11,8 @@ import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
+import StorefrontIcon from '@mui/icons-material/Storefront'
+import { conectarCesj, desconectarCesj, getCesjConexion } from '../services/compraSanJuan'
 import { useAuth } from '../../auth/AuthContext.jsx'
 
 const irAlSitioSx = {
@@ -228,6 +230,49 @@ export default function Configuracion() {
 
   const mpConnected = mpStatus === 'connected'
   const mpLoading   = mpStatus === 'loading' || mpToggling
+
+  // ── Compra en San Juan ──
+  const [cesj, setCesj]               = useState(undefined) // undefined = cargando, null = desconectado
+  const [cesjBusy, setCesjBusy]       = useState(false)
+  const [cesjDialogOpen, setCesjDialogOpen] = useState(false)
+  const [cesjApiKey, setCesjApiKey]   = useState('')
+  const [cesjCodigo, setCesjCodigo]   = useState('')
+  const [cesjError, setCesjError]     = useState(null)
+
+  useEffect(() => {
+    if (!clienteId) return
+    getCesjConexion().then(setCesj).catch(() => setCesj(null))
+  }, [clienteId])
+
+  function handleCesjToggle() {
+    if (cesj) {
+      setCesjBusy(true)
+      desconectarCesj()
+        .then(() => setCesj(null))
+        .catch(err => setSnackMsg(err.message))
+        .finally(() => setCesjBusy(false))
+    } else {
+      setCesjApiKey(''); setCesjCodigo(''); setCesjError(null)
+      setCesjDialogOpen(true)
+    }
+  }
+
+  async function handleCesjConectar() {
+    if (!cesjApiKey.trim() || !cesjCodigo.trim()) { setCesjError('Completá la API Key y el código de vendedor.'); return }
+    setCesjBusy(true)
+    setCesjError(null)
+    try {
+      await conectarCesj(cesjApiKey.trim(), cesjCodigo.trim())
+      setCesj(await getCesjConexion())
+      setCesjDialogOpen(false)
+      setCesjApiKey('')
+      setSnackMsg('Compra en San Juan conectado.')
+    } catch (err) {
+      setCesjError(err.message)
+    } finally {
+      setCesjBusy(false)
+    }
+  }
 
   // ── WhatsApp ──
   const [waSesion, setWaSesion]     = useState(null)
@@ -528,7 +573,49 @@ export default function Configuracion() {
             onToggle={handleMpToggle}
           />
 
+          <IntegrationCard
+            logo={<StorefrontIcon sx={{ fontSize: 22, color: cesj ? ACCENT : '#9CA3AF' }} />}
+            name="Compra en San Juan"
+            description={cesj ? `Conectado (vendedor ${cesj.cod_vendedor})` : 'Publicá tus propiedades en compraensanjuan.com'}
+            connected={!!cesj}
+            loading={cesj === undefined || cesjBusy}
+            onToggle={handleCesjToggle}
+          />
+
         </Box>
+
+        <Dialog open={cesjDialogOpen} onClose={() => !cesjBusy && setCesjDialogOpen(false)} maxWidth="xs" fullWidth
+          slotProps={{ paper: { sx: { borderRadius: '12px' } } }}>
+          <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700, pb: 1 }}>Conectar Compra en San Juan</DialogTitle>
+          <DialogContent>
+            <Typography sx={{ fontSize: '0.8rem', color: '#6B7280', mb: 2 }}>
+              Las encontrás en tu panel de Compra en San Juan, en Mi Tienda &gt; Integración API.
+            </Typography>
+            {cesjError && <Alert severity="error" sx={{ mb: 2, borderRadius: '8px', fontSize: '0.8rem' }}>{cesjError}</Alert>}
+            <Label>API Key</Label>
+            <TextField
+              fullWidth size="small" type="password" autoComplete="off"
+              placeholder="cesj_..." value={cesjApiKey} onChange={e => setCesjApiKey(e.target.value)}
+              sx={{ ...fieldSx, mb: 2 }}
+            />
+            <Label>Código de vendedor</Label>
+            <TextField
+              fullWidth size="small" autoComplete="off"
+              value={cesjCodigo} onChange={e => setCesjCodigo(e.target.value)}
+              sx={fieldSx}
+            />
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2.5 }}>
+            <Button onClick={() => setCesjDialogOpen(false)} disabled={cesjBusy} sx={{ textTransform: 'none', color: '#6B7280' }}>Cancelar</Button>
+            <Button
+              onClick={handleCesjConectar} disabled={cesjBusy} variant="contained" disableElevation
+              startIcon={cesjBusy ? <CircularProgress size={14} sx={{ color: 'white' }} /> : null}
+              sx={{ textTransform: 'none', borderRadius: '8px', fontWeight: 600, bgcolor: ACCENT, '&:hover': { bgcolor: '#047857' } }}
+            >
+              {cesjBusy ? 'Verificando...' : 'Conectar'}
+            </Button>
+          </DialogActions>
+        </Dialog>
       </Box>
 
       {/* Sección: Recibos */}
