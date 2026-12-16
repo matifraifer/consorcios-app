@@ -10,7 +10,14 @@ import CloudUploadIcon from '@mui/icons-material/CloudUpload'
 import AddIcon from '@mui/icons-material/Add'
 import CloseIcon from '@mui/icons-material/Close'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
+import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import { useAuth } from '../../auth/AuthContext.jsx'
+
+const irAlSitioSx = {
+  textTransform: 'none', fontSize: '0.72rem', fontWeight: 600, color: '#065F46',
+  py: 0.1, px: 0.75, minWidth: 0, ml: 0.5, borderRadius: '6px',
+  '&:hover': { bgcolor: '#ECFDF5' },
+}
 import UsuariosSection from '../../auth/components/UsuariosSection.jsx'
 import { disconnectMercadoPago, getMpToken, testMercadoPago } from '../services/mercadopago'
 import { connectWhatsapp, disconnectWhatsapp, getWhatsappSesion } from '../services/whatsapp'
@@ -44,7 +51,7 @@ const fieldSx = {
 
 function SectionTitle({ children }) {
   return (
-    <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase', color: '#9CA3AF', mb: 2 }}>
+    <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase', color: ACCENT, mb: 2 }}>
       {children}
     </Typography>
   )
@@ -601,9 +608,6 @@ export default function Configuracion() {
 
             {webError && <Alert severity="error" sx={{ mb: 2.5, borderRadius: '8px', fontSize: '0.82rem' }}>{webError}</Alert>}
 
-            {/* ── Personalización del sitio web público ── */}
-            <SubsectionTitle sx={{ mt: 0 }}>Personalización del sitio web público</SubsectionTitle>
-
             {/* Logo */}
             <Label>Logo de la inmobiliaria</Label>
             <Box display="flex" alignItems="center" gap={2} mb={0.75}>
@@ -735,6 +739,18 @@ export default function Configuracion() {
               >
                 <ContentCopyIcon sx={{ fontSize: 14, color: '#9CA3AF' }} />
               </IconButton>
+              <Button
+                size="small"
+                component="a"
+                href={`${window.location.origin}/inmobiliaria/${extension.trim()}`}
+                target="_blank" rel="noopener noreferrer"
+                title="Abrir la tienda pública en una pestaña nueva"
+                disabled={!extension.trim()}
+                endIcon={<OpenInNewIcon sx={{ fontSize: '13px !important' }} />}
+                sx={irAlSitioSx}
+              >
+                Ir al sitio
+              </Button>
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 2.5 }}>
               <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF' }}>
@@ -753,6 +769,18 @@ export default function Configuracion() {
               >
                 <ContentCopyIcon sx={{ fontSize: 14, color: '#9CA3AF' }} />
               </IconButton>
+              <Button
+                size="small"
+                component="a"
+                href={`${window.location.origin}/portal/${extension.trim()}`}
+                target="_blank" rel="noopener noreferrer"
+                title="Abrir el portal del vecino en una pestaña nueva"
+                disabled={!extension.trim()}
+                endIcon={<OpenInNewIcon sx={{ fontSize: '13px !important' }} />}
+                sx={irAlSitioSx}
+              >
+                Ir al sitio
+              </Button>
             </Box>
 
             {/* Colores */}

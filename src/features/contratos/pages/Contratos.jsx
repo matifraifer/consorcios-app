@@ -83,12 +83,12 @@ export default function Contratos() {
   const [busqInquilino, setBusqInquilino] = useState('')
   const [busqPropietario, setBusqPropietario] = useState('')
   const [busqPropiedad, setBusqPropiedad] = useState('')
-  const [filtroEstado, setFiltroEstado] = useState('')
+  const [filtroEstado, setFiltroEstado] = useState('Vigente')
   const [filtroFechaDesde, setFiltroFechaDesde] = useState('')
   const [filtroFechaHasta, setFiltroFechaHasta] = useState('')
 
   // Filtros efectivamente aplicados a la consulta a Supabase
-  const [appliedFilters, setAppliedFilters] = useState({})
+  const [appliedFilters, setAppliedFilters] = useState({ filtroEstado: 'Vigente' })
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(25)
 
