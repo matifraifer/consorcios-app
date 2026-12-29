@@ -31,6 +31,7 @@ const PortalVecino      = lazy(() => import('./features/portal/pages/PortalVecin
 const PortalSelector    = lazy(() => import('./features/portal/pages/PortalSelector.jsx'))
 const Contratos         = lazy(() => import('./features/contratos/pages/Contratos.jsx'))
 const Indices           = lazy(() => import('./features/contratos/pages/Indices.jsx'))
+const PagosPorPeriodo   = lazy(() => import('./features/contratos/pages/PagosPorPeriodo.jsx'))
 const Contactos         = lazy(() => import('./features/crm/pages/Contactos.jsx'))
 const ConsultasWeb      = lazy(() => import('./features/crm/pages/ConsultasWeb.jsx'))
 const WhatsApp          = lazy(() => import('./features/integraciones/pages/WhatsApp.jsx'))
@@ -87,6 +88,7 @@ export default function App() {
           <Route path="/expensas/:id"                       element={<ExpensasDetalle />} />
           <Route path="/contratos"                          element={<Contratos />} />
           <Route path="/indices"                            element={<Indices />} />
+          <Route path="/pagos-por-periodo"                  element={<PagosPorPeriodo />} />
           <Route path="/contactos"                          element={<Contactos />} />
           <Route path="/consultas-web"                      element={<ConsultasWeb />} />
           <Route path="/whatsapp"                           element={<WhatsApp />} />

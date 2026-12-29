@@ -1,5 +1,5 @@
 import { supabase } from '../../../shared/services/supabaseClient'
-import { fechaIsoLocal, fechaVencimientoCuota } from '../utils/actualizacionContrato.js'
+import { estaVencido, fechaIsoLocal, fechaVencimientoCuota } from '../utils/actualizacionContrato.js'
 
 // ---- CONTRATOS ----
 
@@ -291,6 +291,117 @@ export async function getPagosContratoCliente(clienteId) {
     .order('periodo_numero')
   if (error) throw error
   return data ?? []
+}
+
+// Trae todas las filas de una consulta paginando de a 1000 (límite de PostgREST).
+async function fetchTodo(buildQuery) {
+  const PAGE = 1000
+  const out = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await buildQuery().range(from, from + PAGE - 1)
+    if (error) throw error
+    out.push(...(data ?? []))
+    if (!data || data.length < PAGE) return out
+  }
+}
+
+function enLotes(arr, size = 100) {
+  const lotes = []
+  for (let i = 0; i < arr.length; i += size) lotes.push(arr.slice(i, i + size))
+  return lotes
+}
+
+// Pantalla "Pagos por período": los períodos (pagos_contrato) cuyo inicio cae en el mes
+// (1-12, o null = todo el año) y año pedidos, de contratos no finalizados ni eliminados.
+// Para poder estimar el alquiler actualizado y armar el diálogo de pago igual que el
+// detalle del contrato, trae además:
+// - historial: { [contrato_id]: pagos[] } con los pagos de cada contrato hasta el último
+//   período listado (todos los contratos listados: también hace falta en los pagados para
+//   saber el alquiler anterior a una actualización)
+// - cargos: { [pago_id]: cargos[] } de los períodos pendientes listados
+// - ultimoPagado: { [contrato_id]: periodo_numero } del último período pagado (solo se
+//   puede revertir ese, ver revertir_pago_contrato)
+export async function getPagosPorPeriodo(clienteId, { anio, mes }) {
+  const desde = `${anio}-${String(mes ?? 1).padStart(2, '0')}-01`
+  const hastaExcl = mes
+    ? (mes === 12 ? `${anio + 1}-01-01` : `${anio}-${String(mes + 1).padStart(2, '0')}-01`)
+    : `${anio + 1}-01-01`
+
+  const pagos = await fetchTodo(() => supabase
+    .from('pagos_contrato')
+    .select('*, contratos!inner(*, propiedades(id, titulo, localidad, direccion))')
+    .eq('contratos.cliente_id', clienteId)
+    .eq('contratos.finalizado', false)
+    .eq('contratos.deleted', false)
+    .gte('periodo_inicio', desde)
+    .lt('periodo_inicio', hastaExcl)
+    .order('periodo_inicio')
+    .order('id'))
+
+  const pendientes = pagos.filter(p => p.estado !== 'pagado')
+  const contratoIds = [...new Set(pagos.map(p => p.contrato_id))]
+
+  const conPagados = [...new Set(pagos.filter(p => p.estado === 'pagado').map(p => p.contrato_id))]
+
+  const [historialRows, cargosRows, pagadosRows] = await Promise.all([
+    Promise.all(enLotes(contratoIds).map(ids => fetchTodo(() => supabase
+      .from('pagos_contrato')
+      .select('id, contrato_id, periodo_numero, periodo_inicio, periodo_fin, monto_base, monto_vigente, estado')
+      .in('contrato_id', ids)
+      .lt('periodo_inicio', hastaExcl)
+      .order('contrato_id')
+      .order('periodo_numero')))).then(r => r.flat()),
+    Promise.all(enLotes(pendientes.map(p => p.id)).map(ids => getCargosExtraByPagos(ids))).then(r => r.flat()),
+    // Pagados desde el primer período listado (incluye los adelantados, posteriores al mes elegido)
+    Promise.all(enLotes(conPagados).map(ids => fetchTodo(() => supabase
+      .from('pagos_contrato')
+      .select('id, contrato_id, periodo_numero')
+      .in('contrato_id', ids)
+      .eq('estado', 'pagado')
+      .gte('periodo_inicio', desde)
+      .order('id')))).then(r => r.flat()),
+  ])
+
+  const historial = {}
+  historialRows.forEach(p => { (historial[p.contrato_id] ??= []).push(p) })
+  const cargos = {}
+  cargosRows.forEach(c => { (cargos[c.pago_id] ??= []).push(c) })
+  const ultimoPagado = {}
+  pagadosRows.forEach(p => { ultimoPagado[p.contrato_id] = Math.max(ultimoPagado[p.contrato_id] ?? 0, p.periodo_numero) })
+
+  return { pagos, historial, cargos, ultimoPagado }
+}
+
+// Columnas "Estado pago" y "Monto vigente" de la grilla de Contratos, para los contratos
+// de la página que se está viendo, en una sola consulta: los períodos que empiezan hasta
+// el mes actual que están pendientes (para el vencimiento; uno posterior no puede estar
+// vencido) o que tienen monto_vigente (actualización ya aplicada).
+// - conVencidos: Set de ids con al menos un período vencido (estaVencido, con el
+//   dia_vencimiento de cada contrato: misma regla que el resto del sistema)
+// - montoVigente: { [contrato_id]: monto } = monto_vigente del último período hasta el mes
+//   actual que lo tiene. Si no hay (sin actualizaciones aplicadas), no figura: es el
+//   monto_base. Una actualización todavía no aplicada no cuenta (se aplica al pagarla).
+export async function getEstadoPagosContratos(contratos) {
+  if (!contratos?.length) return { conVencidos: new Set(), montoVigente: {} }
+  const hoy = new Date()
+  const proximoMes = fechaIsoLocal(new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1))
+  const diaVenc = Object.fromEntries(contratos.map(c => [c.id, c.dia_vencimiento]))
+
+  const rows = (await Promise.all(enLotes(contratos.map(c => c.id)).map(ids => fetchTodo(() => supabase
+    .from('pagos_contrato')
+    .select('id, contrato_id, periodo_numero, periodo_inicio, estado, monto_vigente')
+    .in('contrato_id', ids)
+    .lt('periodo_inicio', proximoMes)
+    .or('estado.eq.pendiente,monto_vigente.not.is.null')
+    .order('id'))))).flat()
+
+  const conVencidos = new Set(rows.filter(p => estaVencido(p, diaVenc[p.contrato_id], hoy)).map(p => p.contrato_id))
+  const ultimo = {}
+  rows.filter(p => p.monto_vigente != null).forEach(p => {
+    if (!ultimo[p.contrato_id] || p.periodo_numero > ultimo[p.contrato_id].periodo_numero) ultimo[p.contrato_id] = p
+  })
+  const montoVigente = Object.fromEntries(Object.entries(ultimo).map(([id, p]) => [id, Number(p.monto_vigente)]))
+  return { conVencidos, montoVigente }
 }
 
 // Condiciones del contrato que cambian del lado de la base al registrar pagos

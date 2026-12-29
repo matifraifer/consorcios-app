@@ -169,3 +169,25 @@ export function computeMora(pago, contrato, montoAlquiler, fechaReferencia) {
   const monto = Math.round(Number(montoAlquiler) * (tasa / 100) * dias * 100) / 100
   return { dias, monto }
 }
+
+// Desglose de un período pendiente para el diálogo "Registrar pago": alquiler vigente o
+// estimado, recargos/descuentos ya cargados, depósito inicial (cuota 1), diferencia de
+// depósito estimada y meses sin índice. allPagos: todos los pagos del contrato (al menos
+// hasta este período). contrato: con deposito/deposito_vigente/interes_mora_diario al día.
+// Lo usan ContratoDetalleDrawer y la pantalla "Pagos por período".
+export function armarPagoParaRegistro(pago, allPagos, cargosDelPago, indices, contrato) {
+  const cargos = cargosDelPago ?? []
+  const recargosTotal = cargos.filter(c => Number(c.monto) > 0).reduce((s, c) => s + Number(c.monto), 0)
+  const descuentosTotal = cargos.filter(c => Number(c.monto) < 0).reduce((s, c) => s + Number(c.monto), 0)
+  const alquiler = Number(computeMontoActualizado(pago, allPagos, indices, contrato.tipo_actualizacion, contrato.plazo_actualizacion))
+  return {
+    ...pago,
+    alquiler,
+    cargosTotal: recargosTotal + descuentosTotal,
+    recargosTotal,
+    descuentosTotal,
+    depositoEstimado: pago.estado === 'pagado' ? 0 : computeDiferenciaDeposito(pago, allPagos, indices, contrato),
+    depositoInicial: computeDepositoInicial(pago, contrato, cargos),
+    faltantes: indicesFaltantes(pago, allPagos, indices, contrato.tipo_actualizacion, contrato.plazo_actualizacion),
+  }
+}

@@ -16,6 +16,7 @@ import ConstructionIcon from '@mui/icons-material/Construction'
 import TimelineIcon from '@mui/icons-material/Timeline'
 import ShowChartIcon from '@mui/icons-material/ShowChart'
 import PaidIcon from '@mui/icons-material/Paid'
+import EventNoteIcon from '@mui/icons-material/EventNote'
 
 // Gestión de proyectos: oculta para todos los roles (las rutas siguen
 // existiendo). Poner en true para volver a mostrarla (no para inmo/operador).
@@ -64,6 +65,7 @@ export const NAV_GROUPS = [
     visible: rol => rol !== 'consorcio' && rol !== 'operador',
     items: [
       { label: 'Contratos', path: '/contratos', Icon: DescriptionIcon },
+      { label: 'Pagos por período', shortLabel: 'Pagos', path: '/pagos-por-periodo', Icon: EventNoteIcon },
       { label: 'Índices', path: '/indices', Icon: ShowChartIcon },
     ],
   },

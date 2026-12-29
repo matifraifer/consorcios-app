@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Box, Typography, Paper, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Alert, CircularProgress, Button, TextField,
   Select, MenuItem, FormControl, IconButton, Tooltip, Snackbar,
-  InputAdornment, TablePagination,
+  InputAdornment, TablePagination, Menu, ListItemIcon, ListItemText,
   Dialog, DialogTitle, DialogContent, DialogActions,
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
@@ -13,7 +13,8 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import TuneIcon from '@mui/icons-material/Tune'
 import DescriptionIcon from '@mui/icons-material/Description'
-import { contarPagosRegistrados, eliminarContrato, getContratos, getIndicesActualizacion } from '../services/contratos'
+import MoreVertIcon from '@mui/icons-material/MoreVert'
+import { contarPagosRegistrados, eliminarContrato, getContratos, getEstadoPagosContratos, getIndicesActualizacion } from '../services/contratos'
 import { useAuth } from '../../auth/AuthContext.jsx'
 import ContratoFormDrawer from '../components/ContratoFormDrawer.jsx'
 import ContratoDetalleDrawer from '../components/ContratoDetalleDrawer.jsx'
@@ -31,26 +32,35 @@ function getEstado(contrato) {
   return fin >= today ? 'Vigente' : 'Vencido'
 }
 
-const ESTADO_STYLES = {
-  Vigente:    { bg: '#ECFDF5', color: '#065F46', border: '#A7F3D0' },
-  Vencido:    { bg: '#FFFBEB', color: '#92400E', border: '#FDE68A' },
-  Finalizado: { bg: '#F1F5F9', color: '#94A3B8', border: '#E2E8F0' },
+// Columna "Estado pago": Finalizado (contrato finalizado), Período vencido (algún
+// período pendiente con el vencimiento pasado) o Al día.
+const ESTADO_PAGO_STYLES = {
+  alDia:      { label: 'Al día',          bg: '#ECFDF5', color: '#065F46', border: '#A7F3D0' },
+  vencido:    { label: 'Período vencido', bg: '#FEF2F2', color: '#991B1B', border: '#FECACA' },
+  finalizado: { label: 'Finalizado',      bg: '#F1F5F9', color: '#94A3B8', border: '#E2E8F0' },
 }
 
-function EstadoBadge({ estado }) {
-  const s = ESTADO_STYLES[estado] ?? ESTADO_STYLES.Vigente
-  return (
-    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, bgcolor: s.bg, border: `1px solid ${s.border}`, borderRadius: '20px', px: 1.25, py: 0.4 }}>
-      <Box sx={{ width: 5, height: 5, borderRadius: '50%', bgcolor: s.color }} />
-      <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: s.color, letterSpacing: '0.04em' }}>{estado}</Typography>
+function EstadoPagoBadge({ estado }) {
+  const s = ESTADO_PAGO_STYLES[estado]
+  const badge = (
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, bgcolor: s.bg, border: `1px solid ${s.border}`, borderRadius: '20px', px: 1, py: 0.3, whiteSpace: 'nowrap' }}>
+      {estado !== 'alDia' && <Box sx={{ width: 5, height: 5, borderRadius: '50%', bgcolor: s.color }} />}
+      <Typography sx={{ fontSize: '0.64rem', fontWeight: 700, color: s.color, letterSpacing: '0.04em' }}>{s.label}</Typography>
     </Box>
   )
+  return estado === 'vencido'
+    ? <Tooltip title="Uno o más períodos se encuentran vencidos">{badge}</Tooltip>
+    : badge
 }
+
+// Columnas que se ajustan a su contenido (Inicio, Fin, Estado pago, montos y acciones): el
+// espacio libre queda para inquilino, propietario y propiedad, y la fila no se estira.
+const COLS_COMPACTAS = [3, 4, 5, 6, 7, 8]
 
 function fmtDate(d) {
   if (!d) return '—'
   const [y, m, day] = (d.includes('T') ? d.split('T')[0] : d).split('-')
-  return `${day}/${m}/${y}`
+  return `${day}/${m}/${y.slice(2)}` // DD/MM/AA
 }
 
 function fmt(value) {
@@ -71,6 +81,9 @@ export default function Contratos() {
   const canManageIndices = rol === 'admin' || rol === 'inmo'
 
   const [contratos, setContratos] = useState([])
+  // Estado pago y monto vigente de los contratos de la página (getEstadoPagosContratos):
+  // { conVencidos: Set, montoVigente: { [id]: monto } } | null mientras carga
+  const [estadoPagos, setEstadoPagos] = useState(null)
   const [totalCount, setTotalCount] = useState(0)
   const [indices, setIndices] = useState([])
   const [indicesLoaded, setIndicesLoaded] = useState(false)
@@ -100,6 +113,8 @@ export default function Contratos() {
   // Eliminar contrato: { contrato, pagosPagados (null mientras se cuenta) } | null
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [eliminando, setEliminando] = useState(false)
+  // Menú de acciones (3 puntos) de una fila: { anchorEl, contrato } | null
+  const [accionesMenu, setAccionesMenu] = useState(null)
 
   async function load() {
     setLoading(true)
@@ -107,6 +122,7 @@ export default function Contratos() {
       const { data, count } = await getContratos(clienteId, appliedFilters, { page, pageSize: rowsPerPage })
       setContratos(data)
       setTotalCount(count)
+      loadEstadoPago(data)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -116,6 +132,21 @@ export default function Contratos() {
   }
 
   useEffect(() => { load() }, [clienteId, appliedFilters, page, rowsPerPage])
+
+  // Una consulta por página (ver getEstadoPagosContratos). Si llega la respuesta de
+  // una página anterior después de la actual, se descarta.
+  const estadoPagoReq = useRef(0)
+  async function loadEstadoPago(lista) {
+    const req = ++estadoPagoReq.current
+    setEstadoPagos(null)
+    try {
+      const res = await getEstadoPagosContratos(lista)
+      if (req === estadoPagoReq.current) setEstadoPagos(res)
+    } catch (err) {
+      console.error('No se pudo calcular el estado de pago:', err)
+      if (req === estadoPagoReq.current) setEstadoPagos({ conVencidos: new Set(), montoVigente: {}, error: true })
+    }
+  }
 
   // Índices IPC/ICL: se usan para calcular actualizaciones en el detalle de un
   // contrato y en el dialog "Índices" — se traen recién al abrir cualquiera de
@@ -301,11 +332,11 @@ export default function Contratos() {
           </Box>
         )}
         <TableContainer>
-          <Table size="small" sx={{ '& td, & th': { px: 1.25 } }}>
+          <Table size="small" sx={{ '& td, & th': { px: 0.75 } }}>
             <TableHead>
               <TableRow sx={{ bgcolor: '#F9FAFB' }}>
-                {['Inquilino', 'Propietario', 'Propiedad', 'Inicio', 'Fin', 'Estado', 'Monto', ''].map((label, i) => (
-                  <TableCell key={i} sx={{ fontWeight: 700, fontSize: '0.68rem', color: '#6B7280', letterSpacing: '0.05em', textTransform: 'uppercase', py: 1, borderBottom: '1px solid #E5E7EB' }}>
+                {['Inquilino', 'Propietario', 'Propiedad', 'Inicio', 'Fin', 'Estado pago', 'Monto base', 'Monto vigente', ''].map((label, i) => (
+                  <TableCell key={i} align={i === 5 ? 'center' : i === 6 || i === 7 ? 'right' : 'left'} sx={{ fontWeight: 700, fontSize: '0.64rem', color: '#6B7280', letterSpacing: '0.05em', textTransform: 'uppercase', py: 1, borderBottom: '1px solid #E5E7EB', whiteSpace: 'nowrap', ...(COLS_COMPACTAS.includes(i) && { width: '1%' }), ...(i === 2 && { minWidth: 180 }) }}>
                     {label}
                   </TableCell>
                 ))}
@@ -314,7 +345,7 @@ export default function Contratos() {
             <TableBody>
               {contratos.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} sx={{ py: 8, textAlign: 'center', border: 0 }}>
+                  <TableCell colSpan={9} sx={{ py: 8, textAlign: 'center', border: 0 }}>
                     <DescriptionIcon sx={{ fontSize: 32, color: '#E5E7EB', mb: 1, display: 'block', mx: 'auto' }} />
                     <Typography sx={{ fontSize: '0.82rem', color: '#9CA3AF' }}>
                       {activeFilters > 0 ? 'No se encontraron contratos con esos filtros.' : 'No hay contratos registrados.'}
@@ -331,67 +362,73 @@ export default function Contratos() {
                       cursor: 'pointer',
                       borderLeft: c.cargado_ia ? '3px solid #7C3AED' : '3px solid transparent',
                       '&:last-child td': { border: 0 },
-                      '& td': { borderBottom: '1px solid #F3F4F6' },
-                      '&:hover': { bgcolor: '#F9FAFB' },
+                      // Legibilidad: separador visible entre filas, filas alternadas y
+                      // hover en verde suave (va después para ganarle a la fila alternada)
+                      '& td': { borderBottom: '1px solid #E5E7EB' },
+                      '&:nth-of-type(even)': { bgcolor: '#F9FAFB' },
+                      '&:hover': { bgcolor: '#ECFDF5' },
                     }}
                   >
                     <TableCell sx={{ py: 1 }}>
                       <Box display="flex" alignItems="center" gap={0.6}>
-                        <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, color: '#111827' }}>
+                        <Typography sx={{ fontSize: '0.74rem', fontWeight: 600, color: '#111827' }}>
                           {c.inquilino_apellido}, {c.inquilino_nombre}
                         </Typography>
-                        {c.cargado_ia && (
-                          <Tooltip title="Contrato cargado con autocompletado por IA">
-                            <Box component="span" sx={{ display: 'inline-block', px: 0.7, py: 0.1, borderRadius: '5px', bgcolor: '#F5F3FF', color: '#7C3AED', border: '1px solid #DDD6FE', fontSize: '0.6rem', fontWeight: 700, letterSpacing: '0.04em' }}>
-                              IA
-                            </Box>
-                          </Tooltip>
-                        )}
                       </Box>
-                      {c.inquilino_dni && <Typography sx={{ fontSize: '0.68rem', color: '#9CA3AF' }}>DNI {c.inquilino_dni}</Typography>}
+                      {c.inquilino_dni && <Typography sx={{ fontSize: '0.64rem', color: '#9CA3AF' }}>DNI {c.inquilino_dni}</Typography>}
                     </TableCell>
                     <TableCell sx={{ py: 1 }}>
-                      <Typography sx={{ fontSize: '0.78rem', color: '#374151' }}>
+                      <Typography sx={{ fontSize: '0.72rem', color: '#374151' }}>
                         {c.propietario_apellido}, {c.propietario_nombre}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ py: 1, maxWidth: 260 }}>
-                      <Typography sx={{ fontSize: '0.78rem', color: '#111827', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.3 }}>
+                    <TableCell sx={{ py: 1, minWidth: 180 }}>
+                      <Typography sx={{ fontSize: '0.72rem', color: '#111827', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.3 }}>
                         {c.propiedades?.titulo ?? '—'}
                       </Typography>
                     </TableCell>
-                    <TableCell sx={{ py: 1 }}>
-                      <Typography sx={{ fontSize: '0.74rem', color: '#6B7280' }}>{fmtDate(c.fecha_inicio)}</Typography>
+                    {/* Contrato vencido (pasó la fecha de fin sin finalizarlo): fechas en rojo */}
+                    <TableCell sx={{ py: 1, width: '1%', whiteSpace: 'nowrap' }}>
+                      <Typography sx={{ fontSize: '0.7rem', color: estado === 'Vencido' ? '#DC2626' : '#6B7280', fontWeight: estado === 'Vencido' ? 600 : 400 }}>{fmtDate(c.fecha_inicio)}</Typography>
                     </TableCell>
-                    <TableCell sx={{ py: 1 }}>
-                      <Typography sx={{ fontSize: '0.74rem', color: '#6B7280' }}>{fmtDate(c.fecha_fin)}</Typography>
+                    <TableCell sx={{ py: 1, width: '1%', whiteSpace: 'nowrap' }}>
+                      <Typography sx={{ fontSize: '0.7rem', color: estado === 'Vencido' ? '#DC2626' : '#6B7280', fontWeight: estado === 'Vencido' ? 600 : 400 }}>{fmtDate(c.fecha_fin)}</Typography>
                     </TableCell>
-                    <TableCell sx={{ py: 1 }}><EstadoBadge estado={estado} /></TableCell>
-                    <TableCell sx={{ py: 1 }}>
-                      <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>
+                    <TableCell align="center" sx={{ py: 1, width: '1%', whiteSpace: 'nowrap' }}>
+                      {c.finalizado
+                        ? <EstadoPagoBadge estado="finalizado" />
+                        : estadoPagos === null
+                          ? <CircularProgress size={14} sx={{ color: ACCENT }} />
+                          : <EstadoPagoBadge estado={estadoPagos.conVencidos.has(c.id) ? 'vencido' : 'alDia'} />}
+                    </TableCell>
+                    {/* Montos a la derecha; el base más tenue que el vigente (lo que se cobra) */}
+                    <TableCell align="right" sx={{ py: 1, width: '1%', whiteSpace: 'nowrap' }}>
+                      <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                         $ {fmt(c.monto_base)}
                       </Typography>
                     </TableCell>
-                    <TableCell align="right" sx={{ py: 1, pr: 2 }}>
-                      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                        <Tooltip title="Ver detalle">
-                          <IconButton size="small" onClick={e => { e.stopPropagation(); ensureIndicesLoaded(); setDetalleTarget(c) }} sx={{ color: '#9CA3AF', '&:hover': { color: ACCENT } }}>
-                            <VisibilityIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                        {!c.finalizado && (
-                          <Tooltip title="Editar contrato">
-                            <IconButton size="small" onClick={e => { e.stopPropagation(); handleEdit(c) }} sx={{ color: '#9CA3AF', '&:hover': { color: ACCENT } }}>
-                              <EditOutlinedIcon sx={{ fontSize: 16 }} />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        <Tooltip title="Eliminar contrato">
-                          <IconButton size="small" onClick={e => { e.stopPropagation(); openEliminar(c) }} sx={{ color: '#9CA3AF', '&:hover': { color: '#DC2626' } }}>
-                            <DeleteOutlineIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                      </Box>
+                    {/* Alquiler del mes actual con las actualizaciones ya aplicadas (sin ninguna, el monto base) */}
+                    <TableCell align="right" sx={{ py: 1, width: '1%', whiteSpace: 'nowrap' }}>
+                      {estadoPagos === null ? (
+                        <CircularProgress size={14} sx={{ color: ACCENT }} />
+                      ) : estadoPagos.error ? (
+                        <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF' }}>—</Typography>
+                      ) : (
+                        <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                          $ {fmt(estadoPagos.montoVigente[c.id] ?? c.monto_base)}
+                        </Typography>
+                      )}
+                    </TableCell>
+                    <TableCell align="right" sx={{ py: 1, pr: 1, width: '1%' }}>
+                      <Tooltip title="Acciones">
+                        <IconButton
+                          size="small"
+                          onClick={e => { e.stopPropagation(); setAccionesMenu({ anchorEl: e.currentTarget, contrato: c }) }}
+                          sx={{ color: '#9CA3AF', '&:hover': { color: ACCENT } }}
+                        >
+                          <MoreVertIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
+                      </Tooltip>
                     </TableCell>
                   </TableRow>
                 )
@@ -433,7 +470,7 @@ export default function Contratos() {
 
       <ContratoDetalleDrawer
         open={!!detalleTarget}
-        onClose={() => setDetalleTarget(null)}
+        onClose={() => { setDetalleTarget(null); loadEstadoPago(contratos) }}
         contrato={detalleTarget}
         indices={indices}
         userRole={user?.rol}
@@ -468,6 +505,40 @@ export default function Contratos() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Acciones de la fila (fuera de la tabla: los clicks del menú no llegan a la fila) */}
+      <Menu
+        anchorEl={accionesMenu?.anchorEl}
+        open={!!accionesMenu}
+        onClose={() => setAccionesMenu(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: { borderRadius: '10px', minWidth: 190 } } }}
+      >
+        <MenuItem
+          onClick={() => { const c = accionesMenu.contrato; setAccionesMenu(null); ensureIndicesLoaded(); setDetalleTarget(c) }}
+          sx={{ fontSize: '0.85rem' }}
+        >
+          <ListItemIcon><VisibilityIcon sx={{ fontSize: 18, color: '#6B7280' }} /></ListItemIcon>
+          <ListItemText>Ver detalle</ListItemText>
+        </MenuItem>
+        {!accionesMenu?.contrato.finalizado && (
+          <MenuItem
+            onClick={() => { const c = accionesMenu.contrato; setAccionesMenu(null); handleEdit(c) }}
+            sx={{ fontSize: '0.85rem' }}
+          >
+            <ListItemIcon><EditOutlinedIcon sx={{ fontSize: 18, color: '#6B7280' }} /></ListItemIcon>
+            <ListItemText>Editar contrato</ListItemText>
+          </MenuItem>
+        )}
+        <MenuItem
+          onClick={() => { const c = accionesMenu.contrato; setAccionesMenu(null); openEliminar(c) }}
+          sx={{ fontSize: '0.85rem', color: '#DC2626' }}
+        >
+          <ListItemIcon><DeleteOutlineIcon sx={{ fontSize: 18, color: '#DC2626' }} /></ListItemIcon>
+          <ListItemText>Eliminar contrato</ListItemText>
+        </MenuItem>
+      </Menu>
 
       <IndicesDialog
         open={indicesOpen}

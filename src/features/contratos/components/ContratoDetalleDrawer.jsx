@@ -2,24 +2,24 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   Box, Typography, Drawer, IconButton, Button, Divider,
   CircularProgress, Alert, Chip, Dialog, DialogTitle,
-  DialogContent, DialogActions, TextField, Tooltip, Menu, MenuItem, ListItemIcon, ListItemText, Tabs, Tab,
-  RadioGroup, Radio, FormControlLabel,
+  DialogContent, DialogActions, TextField, Tooltip, Tabs, Tab, Switch, FormControlLabel, ButtonBase, Collapse,
 } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import DownloadIcon from '@mui/icons-material/Download'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import AttachFileIcon from '@mui/icons-material/AttachFile'
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
-import ScheduleIcon from '@mui/icons-material/Schedule'
 import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline'
-import ReceiptLongIcon from '@mui/icons-material/ReceiptLong'
-import RequestQuoteIcon from '@mui/icons-material/RequestQuote'
 import UndoIcon from '@mui/icons-material/Undo'
-import { createCargoExtra, deleteCargoExtra, deleteContratoAdjunto, finalizarContrato, getCargosExtraByPagos, getComprobanteUrl, getContratoAdjuntoUrl, getContratoAdjuntos, getContratoCondiciones, getFirmaReciboUrl, getPagosContrato, getReciboByPago, getReciboPropietarioByPago, registrarPagoContrato, setMedioRendicion, setMoraCondonada, eliminarCargoPeriodoPagado, revertirPagoContrato } from '../services/contratos'
+import { createCargoExtra, deleteCargoExtra, deleteContratoAdjunto, finalizarContrato, getCargosExtraByPagos, getComprobanteUrl, getContratoAdjuntoUrl, getContratoAdjuntos, getContratoCondiciones, getPagosContrato, setMoraCondonada, eliminarCargoPeriodoPagado } from '../services/contratos'
 import { getClienteConfig } from '../../propiedades/services/propiedades'
-import { esActualizacion, computeMontoActualizado, computeDiferenciaDeposito, computeDepositoInicial, computeMora, estaVencido, fechaVencimientoCuota, indicesFaltantes } from '../utils/actualizacionContrato.js'
-import { generarReciboContrato, generarReciboPropietario } from '../services/reciboContrato.js'
+import { esActualizacion, computeMontoActualizado, computeDiferenciaDeposito, computeDepositoInicial, computeMora, estaVencido, fechaVencimientoCuota, armarPagoParaRegistro } from '../utils/actualizacionContrato.js'
+import RegistrarPagoDialog from './RegistrarPagoDialog.jsx'
+import EstadoPagoBadge from './EstadoPagoBadge.jsx'
+import RecibosPagoMenu from './RecibosPagoMenu.jsx'
+import RevertirPagoDialog from './RevertirPagoDialog.jsx'
 
 const ACCENT = '#065F46'
 const ACCENT_LIGHT = '#ECFDF5'
@@ -53,195 +53,11 @@ function InfoRow({ label, value }) {
   )
 }
 
-function EstadoPagoBadge({ estado }) {
-  const styles = {
-    pagado: { icon: <CheckCircleOutlineIcon sx={{ fontSize: 13 }} />, color: '#065F46', bg: '#ECFDF5', border: '#A7F3D0', label: 'Pagado' },
-    pendiente: { icon: <ScheduleIcon sx={{ fontSize: 13 }} />, color: '#92400E', bg: '#FFFBEB', border: '#FDE68A', label: 'Pendiente' },
-    vencido: { icon: <ErrorOutlineIcon sx={{ fontSize: 13 }} />, color: '#991B1B', bg: '#FEF2F2', border: '#FECACA', label: 'Vencido' },
-  }
-  const s = styles[estado] ?? styles.pendiente
-  return (
-    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, bgcolor: s.bg, border: `1px solid ${s.border}`, borderRadius: '20px', px: 1, py: 0.3 }}>
-      <Box sx={{ color: s.color, display: 'flex', alignItems: 'center' }}>{s.icon}</Box>
-      <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, color: s.color, letterSpacing: '0.04em' }}>{s.label}</Typography>
-    </Box>
-  )
-}
-
 function SectionTitle({ children }) {
   return (
     <Typography sx={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: ACCENT, mt: 2.5, mb: 1.5 }}>
       {children}
     </Typography>
-  )
-}
-
-// ---- Dialog: Registrar pago ----
-// pago trae el desglose ya calculado por el drawer: alquiler (monto vigente o estimado),
-// cargosTotal (cargos extra ya cargados), depositoInicial (depósito completo de la cuota 1),
-// depositoEstimado (diferencia de depósito que la RPC va a cargar al aplicar la
-// actualización) y faltantes (meses sin índice).
-function RegistrarPagoDialog({ open, pago, contrato, onClose, onPaid }) {
-  const [montoPagado, setMontoPagado] = useState('')
-  const [montoEditado, setMontoEditado] = useState(false)
-  const [fechaPago, setFechaPago] = useState('')
-  const [mora, setMora] = useState('')
-  const [file, setFile] = useState(null)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState(null)
-
-  const moraCalculada = pago && contrato && fechaPago
-    ? computeMora(pago, contrato, pago.alquiler, fechaPago)
-    : { dias: 0, monto: 0 }
-  const faltantes = pago?.faltantes ?? []
-  const totalSugerido = pago
-    ? Math.round((pago.alquiler + pago.cargosTotal + pago.depositoInicial + pago.depositoEstimado + (Number(mora) || 0)) * 100) / 100
-    : 0
-
-  useEffect(() => {
-    if (open) {
-      setFechaPago(new Date().toISOString().slice(0, 10))
-      setMontoEditado(false)
-      setFile(null)
-      setError(null)
-    }
-  }, [open])
-
-  // La mora se recalcula al cambiar la fecha de pago (el admin la puede editar o dejar en 0)
-  useEffect(() => {
-    if (open) setMora(moraCalculada.monto ? String(moraCalculada.monto) : '0')
-  }, [open, fechaPago]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Mientras el admin no toque el monto pagado, sigue al total sugerido
-  useEffect(() => {
-    if (open && !montoEditado) setMontoPagado(totalSugerido ? String(totalSugerido) : '')
-  }, [open, totalSugerido, montoEditado])
-
-  async function handleSave() {
-    if (!montoPagado || !fechaPago) { setError('Completar monto y fecha.'); return }
-    if (Number(mora) < 0) { setError('El interés por mora no puede ser negativo.'); return }
-    setSaving(true)
-    try {
-      const updated = await registrarPagoContrato(pago.id, {
-        monto_pagado: Number(montoPagado),
-        fecha_pago: fechaPago,
-        file,
-        monto_mora: Number(mora) || 0,
-        dias_mora: Number(mora) > 0 ? moraCalculada.dias || null : null,
-      })
-      onPaid(updated)
-      onClose()
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const tasaMora = Number(contrato?.interes_mora_diario) || 0
-
-  const fieldSx = {
-    '& .MuiOutlinedInput-root': {
-      borderRadius: '8px', fontSize: '0.875rem',
-      '& fieldset': { borderColor: '#E5E7EB' },
-      '&:hover fieldset': { borderColor: ACCENT },
-      '&.Mui-focused fieldset': { borderColor: ACCENT, borderWidth: 1 },
-    },
-  }
-
-  return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: '14px' } }}>
-      <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700, pb: 1 }}>Registrar pago</DialogTitle>
-      <DialogContent sx={{ pt: '8px !important' }}>
-        {error && <Alert severity="error" sx={{ mb: 1.5, borderRadius: '8px', fontSize: '0.82rem' }}>{error}</Alert>}
-        {faltantes.length > 0 && (
-          <Alert severity="warning" sx={{ mb: 1.5, borderRadius: '8px', fontSize: '0.8rem' }}>
-            {faltantes.some(f => f.length === 10) ? (
-              // Índice diario (dd/mm/aaaa): se sincroniza solo desde el BCRA.
-              <>
-                Este período tiene una actualización y todavía no está publicado el {contrato?.tipo_actualizacion} de: {faltantes.join(', ')}.
-                Se carga automáticamente todos los días desde el BCRA.
-              </>
-            ) : (
-              <>
-                Este período tiene una actualización y faltan índices {contrato?.tipo_actualizacion} de: {faltantes.join(', ')}.
-                Cargalos desde "Índices" antes de registrar el pago.
-              </>
-            )}
-          </Alert>
-        )}
-        <Box display="flex" flexDirection="column" gap={1.5}>
-          <Box>
-            <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#374151', mb: 0.5 }}>Fecha de pago *</Typography>
-            <TextField fullWidth size="small" type="date" value={fechaPago} onChange={e => setFechaPago(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={fieldSx} />
-          </Box>
-          {tasaMora > 0 && (
-            <Box>
-              <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#374151', mb: 0.5 }}>
-                Interés por mora {moraCalculada.dias > 0 ? `(${moraCalculada.dias} días al ${tasaMora}% diario)` : '(pago en término)'}
-              </Typography>
-              <TextField
-                fullWidth size="small" type="number" value={mora}
-                onChange={e => setMora(e.target.value)}
-                slotProps={{ input: { inputProps: { min: 0, step: 0.01 } } }}
-                helperText="Calculado automáticamente. Podés modificarlo o dejarlo en 0."
-                sx={fieldSx}
-              />
-            </Box>
-          )}
-          {pago && (
-            <Box sx={{ bgcolor: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '8px', px: 1.5, py: 1 }}>
-              {[
-                ['Alquiler', pago.alquiler],
-                ['Recargos', pago.recargosTotal],
-                ['Descuentos', pago.descuentosTotal],
-                ['Depósito en garantía', pago.depositoInicial],
-                ['Actualización de depósito', pago.depositoEstimado],
-                ['Interés por mora', Number(mora) || 0],
-              ].filter(([, v], i) => i === 0 || v !== 0).map(([label, v]) => (
-                <Box key={label} display="flex" justifyContent="space-between" py={0.2}>
-                  <Typography sx={{ fontSize: '0.75rem', color: '#6B7280' }}>{label}</Typography>
-                  <Typography sx={{ fontSize: '0.75rem', color: v < 0 ? DESCUENTO_COLOR : '#374151', fontVariantNumeric: 'tabular-nums' }}>{fmtSigned(v)}</Typography>
-                </Box>
-              ))}
-              <Box display="flex" justifyContent="space-between" pt={0.5} mt={0.5} sx={{ borderTop: '1px solid #E5E7EB' }}>
-                <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#111827' }}>Total sugerido</Typography>
-                <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>$ {fmt(totalSugerido)}</Typography>
-              </Box>
-            </Box>
-          )}
-          <Box>
-            <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#374151', mb: 0.5 }}>Monto pagado *</Typography>
-            <TextField
-              fullWidth size="small" type="number" value={montoPagado}
-              onChange={e => { setMontoPagado(e.target.value); setMontoEditado(true) }}
-              sx={fieldSx}
-            />
-          </Box>
-          <Box>
-            <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#374151', mb: 0.5 }}>Comprobante (opcional)</Typography>
-            <Button
-              variant="outlined" component="label" size="small"
-              startIcon={<AttachFileIcon sx={{ fontSize: 14 }} />}
-              sx={{ borderRadius: '8px', textTransform: 'none', fontSize: '0.78rem', borderColor: '#E5E7EB', color: '#374151', '&:hover': { borderColor: ACCENT, color: ACCENT } }}
-            >
-              {file ? file.name : 'Adjuntar archivo'}
-              <input type="file" hidden onChange={e => setFile(e.target.files[0] || null)} />
-            </Button>
-          </Box>
-        </Box>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={onClose} disabled={saving} sx={{ textTransform: 'none', borderRadius: '8px', color: '#6B7280' }}>Cancelar</Button>
-        <Button
-          onClick={handleSave} disabled={saving || faltantes.length > 0} variant="contained"
-          startIcon={saving ? <CircularProgress size={13} color="inherit" /> : null}
-          sx={{ bgcolor: ACCENT, textTransform: 'none', borderRadius: '8px', fontWeight: 600, boxShadow: 'none', '&:hover': { bgcolor: '#047857', boxShadow: 'none' } }}
-        >
-          {saving ? 'Guardando...' : 'Registrar'}
-        </Button>
-      </DialogActions>
-    </Dialog>
   )
 }
 
@@ -270,15 +86,12 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
   const [savingCargo, setSavingCargo] = useState(false)
 
   const [clienteConfig, setClienteConfig] = useState(null)
-  const [descargandoRecibo, setDescargandoRecibo] = useState(null) // pago_id | null
-  const [descargandoReciboProp, setDescargandoReciboProp] = useState(null) // pago_id | null
-  const [reciboMenu, setReciboMenu] = useState(null) // { anchorEl, pago } | null
-  const [rendicionDialog, setRendicionDialog] = useState(null) // { pago, recibo, medio } | null
   const [cargoPagadoDialog, setCargoPagadoDialog] = useState(null) // { pago, cargo } | null
   const [eliminandoCargoPagado, setEliminandoCargoPagado] = useState(false)
-  // { pago, recibos: [{ label, numero }], motivo } | null
-  const [revertirDialog, setRevertirDialog] = useState(null)
-  const [revirtiendo, setRevirtiendo] = useState(false)
+  const [revertirTarget, setRevertirTarget] = useState(null) // pago | null
+  const [ocultarPagados, setOcultarPagados] = useState(false) // solo de pantalla: por defecto el calendario muestra todos
+  // Años abiertos del calendario (solo de pantalla). null = el inicial: solo el año actual
+  const [aniosAbiertos, setAniosAbiertos] = useState(null)
 
   // Revertir un pago: solo admin/inmo, solo el último período pagado y contrato no
   // finalizado (la RPC revertir_pago_contrato vuelve a validar todo)
@@ -291,6 +104,7 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
   useEffect(() => {
     if (!open || !contrato) return
     setError(null)
+    setAniosAbiertos(null)
     loadData()
     getClienteConfig(contrato.cliente_id).then(setClienteConfig).catch(() => {})
   }, [open, contrato?.id])
@@ -350,85 +164,9 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
     }
   }
 
-  async function handleDescargarRecibo(pago) {
-    setDescargandoRecibo(pago.id)
-    setError(null)
-    try {
-      const recibo = await getReciboByPago(pago.id)
-      if (!recibo) throw new Error('No se encontró el recibo de este pago.')
-      const firmaUrl = await getFirmaReciboUrl(recibo.file_firma).catch(() => null)
-      await generarReciboContrato({
-        recibo,
-        contrato,
-        pago,
-        cargosExtra: cargos[pago.id] ?? [],
-        clienteConfig,
-        firmaUrl,
-      })
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setDescargandoRecibo(null)
-    }
-  }
-
-  // Recibo del propietario: antes de descargar se elige el medio de rendición
-  // (transferencia/efectivo), que queda guardado en el recibo y se precarga la próxima vez.
-  async function handleDescargarReciboPropietario(pago) {
-    setDescargandoReciboProp(pago.id)
-    setError(null)
-    try {
-      const recibo = await getReciboPropietarioByPago(pago.id)
-      if (!recibo) throw new Error('Este pago no tiene recibo de rendición (se registró antes de que el recibo del propietario se generara para todos los contratos).')
-      setRendicionDialog({ pago, recibo, medio: recibo.medio_rendicion ?? 'transferencia' })
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setDescargandoReciboProp(null)
-    }
-  }
-
-  async function handleConfirmarRendicion() {
-    const { pago, recibo, medio } = rendicionDialog
-    setRendicionDialog(null)
-    setDescargandoReciboProp(pago.id)
-    setError(null)
-    try {
-      if (medio !== recibo.medio_rendicion) await setMedioRendicion(recibo.id, medio)
-      const firmaUrl = await getFirmaReciboUrl(recibo.file_firma).catch(() => null)
-      await generarReciboPropietario({
-        recibo: { ...recibo, medio_rendicion: medio }, contrato, pago, clienteConfig, firmaUrl,
-        cargosExtraPago: cargos[pago.id] ?? [],
-      })
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setDescargandoReciboProp(null)
-    }
-  }
-
-  function openReciboMenu(e, pago) {
-    setReciboMenu({ anchorEl: e.currentTarget, pago })
-  }
-
-  function closeReciboMenu() {
-    setReciboMenu(null)
-  }
-
+  // Mismo desglose que la pantalla "Pagos por período" (armarPagoParaRegistro)
   function openPagoDialog(pago) {
-    const pagoCargos = cargos[pago.id] ?? []
-    const recargosTotal = pagoCargos.filter(c => Number(c.monto) > 0).reduce((s, c) => s + Number(c.monto), 0)
-    const descuentosTotal = pagoCargos.filter(c => Number(c.monto) < 0).reduce((s, c) => s + Number(c.monto), 0)
-    setPagoDialog({
-      ...pago,
-      alquiler: Number(pago.monto_actualizado),
-      cargosTotal: recargosTotal + descuentosTotal,
-      recargosTotal,
-      descuentosTotal,
-      depositoEstimado: pago.deposito_estimado,
-      depositoInicial: pago.deposito_inicial,
-      faltantes: indicesFaltantes(pago, pagos, indices, contrato.tipo_actualizacion, contrato.plazo_actualizacion),
-    })
+    setPagoDialog(armarPagoParaRegistro(pago, pagos, cargos[pago.id] ?? [], indices, contratoCalc))
   }
 
   function openCargoDialog(pagoId) {
@@ -496,40 +234,6 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
     }
   }
 
-  // Antes de confirmar se muestran los números de recibo que se van a anular
-  async function openRevertirDialog(pago) {
-    setError(null)
-    try {
-      const [rInq, rProp] = await Promise.all([
-        getReciboByPago(pago.id),
-        getReciboPropietarioByPago(pago.id),
-      ])
-      const recibos = [
-        rInq && { label: 'Recibo del inquilino', numero: `${rInq.serie}-${String(rInq.numero).padStart(8, '0')}` },
-        rProp && { label: 'Recibo del propietario', numero: `${rProp.serie}-${String(rProp.numero).padStart(8, '0')}` },
-      ].filter(Boolean)
-      setRevertirDialog({ pago, recibos, motivo: '' })
-    } catch (e) {
-      setError(e.message)
-    }
-  }
-
-  async function handleConfirmarRevertir() {
-    const { pago, motivo } = revertirDialog
-    setRevirtiendo(true)
-    setError(null)
-    try {
-      await revertirPagoContrato(pago.id, motivo.trim())
-      setRevertirDialog(null)
-      loadData()
-    } catch (e) {
-      setError(e.message)
-      setRevertirDialog(null)
-    } finally {
-      setRevirtiendo(false)
-    }
-  }
-
   async function handleDeleteCargo(pagoId, cargoId) {
     try {
       await deleteCargoExtra(cargoId)
@@ -584,6 +288,29 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
       deposito_inicial: computeDepositoInicial(p, contratoCalc, cargos[p.id]),
     }))
   }, [pagos, indices, contratoCalc, cargos])
+
+  const cantPagados = pagosConMonto.filter(p => p.estado === 'pagado').length
+  const pagosVisibles = ocultarPagados ? pagosConMonto.filter(p => p.estado !== 'pagado') : pagosConMonto
+  // Calendario agrupado por año (año del inicio del período), con conteos para el encabezado
+  const gruposPorAnio = pagosVisibles.reduce((grupos, p) => {
+    const anio = Number(p.periodo_inicio.slice(0, 4))
+    let g = grupos[grupos.length - 1]
+    if (!g || g.anio !== anio) grupos.push(g = { anio, pagos: [], pagados: 0, pendientes: 0 })
+    g.pagos.push(p)
+    if (p.estado === 'pagado') g.pagados++
+    else g.pendientes++
+    return grupos
+  }, [])
+
+  // Arranca abierto solo el año actual; si el contrato no tiene períodos ese año (empieza
+  // más adelante o ya terminó), el primero que se muestra.
+  const anioActual = new Date().getFullYear()
+  const anioInicial = gruposPorAnio.some(g => g.anio === anioActual) ? anioActual : gruposPorAnio[0]?.anio
+  const abiertos = aniosAbiertos ?? (anioInicial ? [anioInicial] : [])
+
+  function toggleAnio(anio) {
+    setAniosAbiertos(abiertos.includes(anio) ? abiertos.filter(a => a !== anio) : [...abiertos, anio])
+  }
 
   if (!contrato) return null
 
@@ -696,7 +423,21 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
           )}
 
           {/* Calendario de pagos */}
-          <SectionTitle>Calendario de pagos</SectionTitle>
+          <Box display="flex" alignItems="center" justifyContent="space-between">
+            <SectionTitle>Calendario de pagos</SectionTitle>
+            {cantPagados > 0 && (
+              <FormControlLabel
+                control={
+                  <Switch
+                    size="small" checked={ocultarPagados} onChange={e => setOcultarPagados(e.target.checked)}
+                    sx={{ '& .Mui-checked': { color: `${ACCENT} !important` }, '& .Mui-checked + .MuiSwitch-track': { bgcolor: `${ACCENT} !important` } }}
+                  />
+                }
+                label="Mostrar solo pagos pendientes"
+                sx={{ mt: 1, mr: 0, '& .MuiFormControlLabel-label': { fontSize: '0.75rem', color: '#6B7280' } }}
+              />
+            )}
+          </Box>
 
           {contrato.tipo_actualizacion !== 'Otro' && !hasIndicesLoaded && (
             <Alert severity="info" sx={{ mb: 1.5, borderRadius: '8px', fontSize: '0.78rem', py: 0.5 }}>
@@ -708,177 +449,206 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
             <CircularProgress size={20} sx={{ color: ACCENT, display: 'block', mx: 'auto' }} />
           ) : pagosConMonto.length === 0 ? (
             <Typography sx={{ fontSize: '0.78rem', color: '#9CA3AF' }}>Sin pagos generados.</Typography>
+          ) : pagosVisibles.length === 0 ? (
+            <Typography sx={{ fontSize: '0.78rem', color: '#9CA3AF' }}>Todos los períodos están pagados.</Typography>
           ) : (
-            <Box display="flex" flexDirection="column" gap={0.75}>
-              {pagosConMonto.map(p => {
-                const [py, pm] = p.periodo_inicio.split('-').map(Number)
-                const today = new Date()
-                const efectivo = p.monto_actualizado
-                const vencimiento = fechaVencimientoCuota(p.periodo_inicio, contrato.dia_vencimiento)
-                const isVencido = estaVencido(p, contrato.dia_vencimiento, today)
-                const pagosCargos = cargos[p.id] ?? []
-                const totalCargos = pagosCargos.reduce((sum, c) => sum + Number(c.monto), 0)
-                // Todavía no guardados (se guardan como cargo al registrar el pago): depósito en
-                // garantía de la cuota 1, diferencia de depósito de una actualización no
-                // aplicada y mora al día de hoy (estas dos últimas, estimadas).
-                const estimados = p.estado === 'pagado' ? [] : [
-                  { label: 'Depósito en garantía', monto: p.deposito_inicial },
-                  { label: 'Actualización de depósito', monto: p.deposito_estimado },
-                  (() => {
-                    const m = computeMora(p, contratoCalc, efectivo, new Date())
-                    return { label: `Interés por mora (${m.dias} días, al día de hoy)`, monto: m.monto, esMora: true }
-                  })(),
-                ].filter(e => e.monto > 0)
-                const moraCondonada = p.estado !== 'pagado' && p.mora_condonada && Number(contratoCalc?.interes_mora_diario) > 0
-                const total = efectivo + totalCargos + estimados.reduce((s, e) => s + e.monto, 0)
-
+            <Box display="flex" flexDirection="column" gap={1.5}>
+              {gruposPorAnio.map(g => {
+                const colapsado = !abiertos.includes(g.anio)
+                const alDia = g.pendientes === 0 // todos los períodos del año pagados
                 return (
-                  <Box
-                    key={p.id}
-                    sx={{
-                      border: `1px solid ${p.es_periodo_actualizacion ? '#DDD6FE' : '#E5E7EB'}`,
-                      bgcolor: p.es_periodo_actualizacion ? '#FAF5FF' : '#F9FAFB',
-                      borderRadius: '10px', px: 1.5, py: 1,
-                    }}
-                  >
-                    {/* Fila principal */}
-                    <Box display="flex" alignItems="center" justifyContent="space-between">
-                      <Box display="flex" alignItems="center" gap={1.5}>
-                        <Box sx={{ textAlign: 'center', minWidth: 36 }}>
-                          <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, color: '#9CA3AF', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-                            {MESES_SHORT[pm - 1]}
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#0F172A', lineHeight: 1 }}>
-                            {py}
-                          </Typography>
-                        </Box>
-                        <Box>
-                          <Box display="flex" alignItems="center" gap={0.75}>
-                            <Typography sx={{ fontSize: '0.82rem', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>
-                              $ {fmt(efectivo)}
-                            </Typography>
-                            {p.es_periodo_actualizacion && (
-                              <Chip label="Actualización" size="small" sx={{ height: 16, fontSize: '0.6rem', bgcolor: '#EDE9FE', color: '#7C3AED', fontWeight: 700, '& .MuiChip-label': { px: 0.75 } }} />
-                            )}
-                          </Box>
-                          <Typography sx={{ fontSize: '0.68rem', color: '#9CA3AF' }}>
-                            {fmtDate(p.periodo_inicio)} — {fmtDate(p.periodo_fin)}
-                            {p.estado === 'pendiente' && vencimiento && ` · Vence ${vencimiento.toLocaleDateString('es-AR')}`}
-                          </Typography>
-                        </Box>
+                  <Box key={g.anio}>
+                    {/* Encabezado del año: click para colapsar/expandir */}
+                    <ButtonBase
+                      onClick={() => toggleAnio(g.anio)}
+                      sx={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 1, py: 0.75, mb: colapsado ? 0 : 0.75, borderRadius: '8px', border: `1px solid ${alDia ? '#A7F3D0' : 'transparent'}`, bgcolor: alDia ? '#ECFDF5' : '#F3F4F6', '&:hover': { bgcolor: alDia ? '#D1FAE5' : '#E5E7EB' } }}
+                    >
+                      <Box display="flex" alignItems="center" gap={1}>
+                        <ExpandMoreIcon sx={{ fontSize: 18, color: '#6B7280', transform: colapsado ? 'rotate(-90deg)' : 'none', transition: 'transform 0.15s' }} />
+                        <Typography sx={{ fontSize: '0.82rem', fontWeight: 800, color: alDia ? '#065F46' : '#0F172A' }}>{g.anio}</Typography>
                       </Box>
-                      <Box display="flex" alignItems="center" gap={0.5}>
-                        <EstadoPagoBadge estado={isVencido ? 'vencido' : p.estado} />
-                        {!contrato.finalizado && p.estado !== 'pagado' && (
-                          <Tooltip title="Cargos extra">
-                            <IconButton size="small" onClick={() => openCargoDialog(p.id)} sx={{ color: '#9CA3AF', '&:hover': { color: ACCENT } }}>
-                              <AddCircleOutlineIcon sx={{ fontSize: 16 }} />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        {p.estado === 'pendiente' && !contrato.finalizado && (
-                          <Button
-                            size="small" variant="outlined"
-                            onClick={() => openPagoDialog(p)}
-                            sx={{ fontSize: '0.72rem', fontWeight: 600, textTransform: 'none', borderRadius: '7px', borderColor: ACCENT, color: ACCENT, py: 0.3, px: 1.25, '&:hover': { bgcolor: ACCENT_LIGHT } }}
-                          >
-                            Pagó
-                          </Button>
-                        )}
-                        {p.estado === 'pagado' && (
-                          <Tooltip title="Descarga de recibos">
-                            <span>
-                              <IconButton
-                                size="small"
-                                disabled={descargandoRecibo === p.id || descargandoReciboProp === p.id}
-                                onClick={e => openReciboMenu(e, p)}
-                                sx={{ color: '#9CA3AF', '&:hover': { color: ACCENT } }}
-                              >
-                                {descargandoRecibo === p.id || descargandoReciboProp === p.id
-                                  ? <CircularProgress size={13} sx={{ color: ACCENT }} />
-                                  : <DownloadIcon sx={{ fontSize: 15 }} />}
-                              </IconButton>
-                            </span>
-                          </Tooltip>
-                        )}
-                        {p.estado === 'pagado' && puedeRevertir && !contrato.finalizado && p.periodo_numero === ultimoPagadoNumero && (
-                          <Tooltip title="Revertir pago">
-                            <IconButton
-                              size="small"
-                              onClick={() => openRevertirDialog(p)}
-                              sx={{ color: '#DC2626', '&:hover': { color: '#B91C1C', bgcolor: '#FEF2F2' } }}
-                            >
-                              <UndoIcon sx={{ fontSize: 15 }} />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        {p.estado === 'pagado' && p.comprobante_path && (
-                          <Tooltip title="Ver comprobante">
-                            <IconButton size="small" onClick={() => handleDownloadComprobante(p.comprobante_path)} sx={{ color: '#9CA3AF', '&:hover': { color: ACCENT } }}>
-                              <DownloadIcon sx={{ fontSize: 14 }} />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                      </Box>
-                    </Box>
-
-                    {/* Cargos extra */}
-                    {(pagosCargos.length > 0 || estimados.length > 0 || moraCondonada) && (
-                      <Box mt={1} pt={1} sx={{ borderTop: '1px dashed #E5E7EB' }}>
-                        {estimados.map(e => (
-                          <Box key={e.label} display="flex" alignItems="center" justifyContent="space-between" py={0.25}>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF', fontStyle: 'italic', flex: 1 }}>+ {e.label}</Typography>
-                            <Box display="flex" alignItems="center" gap={0.5}>
-                              <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#9CA3AF', fontVariantNumeric: 'tabular-nums', mr: e.esMora && !contrato.finalizado ? 0 : 2.5 }}>
-                                $ {fmt(e.monto)}
+                      {alDia ? (
+                        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, color: '#065F46' }}>
+                          <CheckCircleOutlineIcon sx={{ fontSize: 14 }} />
+                          <Typography sx={{ fontSize: '0.7rem', fontWeight: 700 }}>Al día</Typography>
+                        </Box>
+                      ) : (
+                        <Typography sx={{ fontSize: '0.7rem', color: '#6B7280' }}>
+                          {g.pagos.length} período{g.pagos.length !== 1 ? 's' : ''}
+                          {` · ${g.pendientes} pendiente${g.pendientes !== 1 ? 's' : ''}`}
+                          {g.pagados > 0 && ` · ${g.pagados} pagado${g.pagados !== 1 ? 's' : ''}`}
+                        </Typography>
+                      )}
+                    </ButtonBase>
+                    <Collapse in={!colapsado} unmountOnExit>
+                    <Box display="flex" flexDirection="column" gap={0.75}>
+              {g.pagos.map(p => {
+                    const [py, pm] = p.periodo_inicio.split('-').map(Number)
+                    const today = new Date()
+                    const efectivo = p.monto_actualizado
+                    const vencimiento = fechaVencimientoCuota(p.periodo_inicio, contrato.dia_vencimiento)
+                    const isVencido = estaVencido(p, contrato.dia_vencimiento, today)
+                    const pagosCargos = cargos[p.id] ?? []
+                    const totalCargos = pagosCargos.reduce((sum, c) => sum + Number(c.monto), 0)
+                    // Todavía no guardados (se guardan como cargo al registrar el pago): depósito en
+                    // garantía de la cuota 1, diferencia de depósito de una actualización no
+                    // aplicada y mora al día de hoy (estas dos últimas, estimadas).
+                    const estimados = p.estado === 'pagado' ? [] : [
+                      { label: 'Depósito en garantía', monto: p.deposito_inicial },
+                      { label: 'Actualización de depósito', monto: p.deposito_estimado },
+                      (() => {
+                        const m = computeMora(p, contratoCalc, efectivo, new Date())
+                        return { label: `Interés por mora (${m.dias} días, al día de hoy)`, monto: m.monto, esMora: true }
+                      })(),
+                    ].filter(e => e.monto > 0)
+                    const moraCondonada = p.estado !== 'pagado' && p.mora_condonada && Number(contratoCalc?.interes_mora_diario) > 0
+                    const total = efectivo + totalCargos + estimados.reduce((s, e) => s + e.monto, 0)
+    
+                    return (
+                      <Box
+                        key={p.id}
+                        sx={{
+                          border: `1px solid ${p.es_periodo_actualizacion ? '#DDD6FE' : '#E5E7EB'}`,
+                          bgcolor: p.es_periodo_actualizacion ? '#FAF5FF' : '#F9FAFB',
+                          borderRadius: '10px', px: 1.5, py: 1,
+                        }}
+                      >
+                        {/* Fila principal */}
+                        <Box display="flex" alignItems="center" justifyContent="space-between">
+                          <Box display="flex" alignItems="center" gap={1.5}>
+                            <Box sx={{ textAlign: 'center', minWidth: 36 }}>
+                              <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, color: '#9CA3AF', letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                                {MESES_SHORT[pm - 1]}
                               </Typography>
-                              {e.esMora && !contrato.finalizado && (
-                                <Tooltip title="Condonar mora de este período">
-                                  <IconButton size="small" onClick={() => handleCondonarMora(p.id, true)} sx={{ p: 0.2, color: '#D1D5DB', '&:hover': { color: '#EF4444' } }}>
-                                    <DeleteOutlineIcon sx={{ fontSize: 13 }} />
-                                  </IconButton>
-                                </Tooltip>
-                              )}
+                              <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#0F172A', lineHeight: 1 }}>
+                                {py}
+                              </Typography>
+                            </Box>
+                            <Box>
+                              <Box display="flex" alignItems="center" gap={0.75}>
+                                <Typography sx={{ fontSize: '0.82rem', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>
+                                  $ {fmt(efectivo)}
+                                </Typography>
+                                {p.es_periodo_actualizacion && (
+                                  <Chip label="Actualización" size="small" sx={{ height: 16, fontSize: '0.6rem', bgcolor: '#EDE9FE', color: '#7C3AED', fontWeight: 700, '& .MuiChip-label': { px: 0.75 } }} />
+                                )}
+                              </Box>
+                              <Typography sx={{ fontSize: '0.68rem', color: '#9CA3AF' }}>
+                                {fmtDate(p.periodo_inicio)} — {fmtDate(p.periodo_fin)}
+                                {p.estado === 'pendiente' && vencimiento && ` · Vence ${vencimiento.toLocaleDateString('es-AR')}`}
+                              </Typography>
                             </Box>
                           </Box>
-                        ))}
-                        {moraCondonada && (
-                          <Box display="flex" alignItems="center" justifyContent="space-between" py={0.25}>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF', fontStyle: 'italic', flex: 1 }}>Mora condonada</Typography>
-                            {!contrato.finalizado && (
+                          <Box display="flex" alignItems="center" gap={0.5}>
+                            <EstadoPagoBadge estado={isVencido ? 'vencido' : p.estado} />
+                            {!contrato.finalizado && p.estado !== 'pagado' && (
+                              <Tooltip title="Cargos extra">
+                                <IconButton size="small" onClick={() => openCargoDialog(p.id)} sx={{ color: '#9CA3AF', '&:hover': { color: ACCENT } }}>
+                                  <AddCircleOutlineIcon sx={{ fontSize: 16 }} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            {p.estado === 'pendiente' && !contrato.finalizado && (
                               <Button
-                                size="small" onClick={() => handleCondonarMora(p.id, false)}
-                                sx={{ fontSize: '0.68rem', textTransform: 'none', minWidth: 0, py: 0, px: 0.75, color: ACCENT }}
+                                size="small" variant="outlined"
+                                onClick={() => openPagoDialog(p)}
+                                sx={{ fontSize: '0.72rem', fontWeight: 600, textTransform: 'none', borderRadius: '7px', borderColor: ACCENT, color: ACCENT, py: 0.3, px: 1.25, '&:hover': { bgcolor: ACCENT_LIGHT } }}
                               >
-                                Restaurar
+                                Pagó
                               </Button>
                             )}
-                          </Box>
-                        )}
-                        {pagosCargos.map(c => (
-                          <Box key={c.id} display="flex" alignItems="center" justifyContent="space-between" py={0.25}>
-                            <Typography sx={{ fontSize: '0.72rem', color: '#6B7280', flex: 1 }}>{Number(c.monto) < 0 ? '−' : '+'} {c.descripcion}</Typography>
-                            <Box display="flex" alignItems="center" gap={0.5}>
-                              <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: Number(c.monto) < 0 ? DESCUENTO_COLOR : '#374151', fontVariantNumeric: 'tabular-nums' }}>
-                                {fmtSigned(c.monto)}
-                              </Typography>
-                              {/* En un período pagado se pide confirmación: cambia el monto pagado y los recibos */}
-                              {!contrato.finalizado && (
-                                <IconButton size="small" onClick={() => (p.estado === 'pagado' ? setCargoPagadoDialog({ pago: p, cargo: c }) : handleDeleteCargo(p.id, c.id))} sx={{ p: 0.2, color: '#D1D5DB', '&:hover': { color: '#EF4444' } }}>
-                                  <DeleteOutlineIcon sx={{ fontSize: 13 }} />
+                            {p.estado === 'pagado' && (
+                              <RecibosPagoMenu
+                                pago={p}
+                                contrato={contrato}
+                                cargosExtra={cargos[p.id] ?? []}
+                                clienteConfig={clienteConfig}
+                                onError={setError}
+                              />
+                            )}
+                            {p.estado === 'pagado' && puedeRevertir && !contrato.finalizado && p.periodo_numero === ultimoPagadoNumero && (
+                              <Tooltip title="Revertir pago">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => setRevertirTarget(p)}
+                                  sx={{ color: '#DC2626', '&:hover': { color: '#B91C1C', bgcolor: '#FEF2F2' } }}
+                                >
+                                  <UndoIcon sx={{ fontSize: 15 }} />
                                 </IconButton>
-                              )}
+                              </Tooltip>
+                            )}
+                            {p.estado === 'pagado' && p.comprobante_path && (
+                              <Tooltip title="Ver comprobante">
+                                <IconButton size="small" onClick={() => handleDownloadComprobante(p.comprobante_path)} sx={{ color: '#9CA3AF', '&:hover': { color: ACCENT } }}>
+                                  <DownloadIcon sx={{ fontSize: 14 }} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                          </Box>
+                        </Box>
+    
+                        {/* Cargos extra */}
+                        {(pagosCargos.length > 0 || estimados.length > 0 || moraCondonada) && (
+                          <Box mt={1} pt={1} sx={{ borderTop: '1px dashed #E5E7EB' }}>
+                            {estimados.map(e => (
+                              <Box key={e.label} display="flex" alignItems="center" justifyContent="space-between" py={0.25}>
+                                <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF', fontStyle: 'italic', flex: 1 }}>+ {e.label}</Typography>
+                                <Box display="flex" alignItems="center" gap={0.5}>
+                                  <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#9CA3AF', fontVariantNumeric: 'tabular-nums', mr: e.esMora && !contrato.finalizado ? 0 : 2.5 }}>
+                                    $ {fmt(e.monto)}
+                                  </Typography>
+                                  {e.esMora && !contrato.finalizado && (
+                                    <Tooltip title="Condonar mora de este período">
+                                      <IconButton size="small" onClick={() => handleCondonarMora(p.id, true)} sx={{ p: 0.2, color: '#D1D5DB', '&:hover': { color: '#EF4444' } }}>
+                                        <DeleteOutlineIcon sx={{ fontSize: 13 }} />
+                                      </IconButton>
+                                    </Tooltip>
+                                  )}
+                                </Box>
+                              </Box>
+                            ))}
+                            {moraCondonada && (
+                              <Box display="flex" alignItems="center" justifyContent="space-between" py={0.25}>
+                                <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF', fontStyle: 'italic', flex: 1 }}>Mora condonada</Typography>
+                                {!contrato.finalizado && (
+                                  <Button
+                                    size="small" onClick={() => handleCondonarMora(p.id, false)}
+                                    sx={{ fontSize: '0.68rem', textTransform: 'none', minWidth: 0, py: 0, px: 0.75, color: ACCENT }}
+                                  >
+                                    Restaurar
+                                  </Button>
+                                )}
+                              </Box>
+                            )}
+                            {pagosCargos.map(c => (
+                              <Box key={c.id} display="flex" alignItems="center" justifyContent="space-between" py={0.25}>
+                                <Typography sx={{ fontSize: '0.72rem', color: '#6B7280', flex: 1 }}>{Number(c.monto) < 0 ? '−' : '+'} {c.descripcion}</Typography>
+                                <Box display="flex" alignItems="center" gap={0.5}>
+                                  <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: Number(c.monto) < 0 ? DESCUENTO_COLOR : '#374151', fontVariantNumeric: 'tabular-nums' }}>
+                                    {fmtSigned(c.monto)}
+                                  </Typography>
+                                  {/* En un período pagado se pide confirmación: cambia el monto pagado y los recibos */}
+                                  {!contrato.finalizado && (
+                                    <IconButton size="small" onClick={() => (p.estado === 'pagado' ? setCargoPagadoDialog({ pago: p, cargo: c }) : handleDeleteCargo(p.id, c.id))} sx={{ p: 0.2, color: '#D1D5DB', '&:hover': { color: '#EF4444' } }}>
+                                      <DeleteOutlineIcon sx={{ fontSize: 13 }} />
+                                    </IconButton>
+                                  )}
+                                </Box>
+                              </Box>
+                            ))}
+                            <Box display="flex" justifyContent="space-between" mt={0.5} pt={0.5} sx={{ borderTop: '1px solid #E5E7EB' }}>
+                              <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#374151' }}>Total</Typography>
+                              <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>
+                                $ {fmt(total)}
+                              </Typography>
                             </Box>
                           </Box>
-                        ))}
-                        <Box display="flex" justifyContent="space-between" mt={0.5} pt={0.5} sx={{ borderTop: '1px solid #E5E7EB' }}>
-                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#374151' }}>Total</Typography>
-                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#111827', fontVariantNumeric: 'tabular-nums' }}>
-                            $ {fmt(total)}
-                          </Typography>
-                        </Box>
+                        )}
                       </Box>
-                    )}
+                    )
+                  })}
+                    </Box>
+                    </Collapse>
                   </Box>
                 )
               })}
@@ -1007,77 +777,13 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
         onPaid={handlePaid}
       />
 
-      {/* Menú de descarga de recibos */}
-      <Menu
-        anchorEl={reciboMenu?.anchorEl}
-        open={!!reciboMenu}
-        onClose={closeReciboMenu}
-        slotProps={{ paper: { sx: { borderRadius: '10px', minWidth: 220 } } }}
-      >
-        <MenuItem
-          onClick={() => { handleDescargarRecibo(reciboMenu.pago); closeReciboMenu() }}
-          sx={{ fontSize: '0.85rem' }}
-        >
-          <ListItemIcon><ReceiptLongIcon sx={{ fontSize: 18, color: ACCENT }} /></ListItemIcon>
-          <ListItemText>Recibo del inquilino</ListItemText>
-        </MenuItem>
-        <MenuItem
-          onClick={() => { handleDescargarReciboPropietario(reciboMenu.pago); closeReciboMenu() }}
-          sx={{ fontSize: '0.85rem' }}
-        >
-          <ListItemIcon><RequestQuoteIcon sx={{ fontSize: 18, color: ACCENT }} /></ListItemIcon>
-          <ListItemText>Recibo del propietario</ListItemText>
-        </MenuItem>
-      </Menu>
-
       {/* Revertir pago */}
-      <Dialog open={!!revertirDialog} onClose={() => !revirtiendo && setRevertirDialog(null)} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: '14px' } }}>
-        <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700 }}>Revertir pago</DialogTitle>
-        <DialogContent>
-          {revertirDialog && (() => {
-            const [ry, rm] = revertirDialog.pago.periodo_inicio.split('-').map(Number)
-            return (
-              <>
-                <Typography sx={{ fontSize: '0.8rem', color: '#4B5563', lineHeight: 1.6, mb: 1.5 }}>
-                  El período {MESES_SHORT[rm - 1]} {ry} (pagado $ {fmt(Number(revertirDialog.pago.monto_pagado) || 0)}) volverá
-                  a quedar pendiente. Se eliminarán el interés por mora y el depósito inicial registrados con el pago
-                  {revertirDialog.pago.comprobante_path ? ', y el comprobante adjunto' : ''}. Los recargos y descuentos
-                  cargados a mano se mantienen.
-                </Typography>
-                {revertirDialog.recibos.length > 0 && (
-                  <Box sx={{ mb: 1.5, p: 1.25, borderRadius: '8px', bgcolor: '#FEF2F2', border: '1px solid #FECACA' }}>
-                    <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: '#991B1B', mb: 0.5 }}>
-                      Se anularán los siguientes recibos:
-                    </Typography>
-                    {revertirDialog.recibos.map(r => (
-                      <Typography key={r.label} sx={{ fontSize: '0.75rem', color: '#7F1D1D' }}>
-                        {r.label}: N° {r.numero}
-                      </Typography>
-                    ))}
-                  </Box>
-                )}
-                <TextField
-                  label="Motivo (opcional)"
-                  value={revertirDialog.motivo}
-                  onChange={e => setRevertirDialog(prev => ({ ...prev, motivo: e.target.value }))}
-                  fullWidth size="small" multiline minRows={2}
-                  disabled={revirtiendo}
-                />
-              </>
-            )
-          })()}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setRevertirDialog(null)} disabled={revirtiendo} sx={{ textTransform: 'none', borderRadius: '8px', color: '#6B7280' }}>Cancelar</Button>
-          <Button
-            onClick={handleConfirmarRevertir} variant="contained" disabled={revirtiendo}
-            startIcon={revirtiendo ? <CircularProgress size={13} color="inherit" /> : null}
-            sx={{ bgcolor: '#DC2626', textTransform: 'none', borderRadius: '8px', fontWeight: 600, boxShadow: 'none', '&:hover': { bgcolor: '#B91C1C', boxShadow: 'none' } }}
-          >
-            {revirtiendo ? 'Revirtiendo...' : 'Revertir pago'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <RevertirPagoDialog
+        pago={revertirTarget}
+        onClose={() => setRevertirTarget(null)}
+        onReverted={loadData}
+        onError={setError}
+      />
 
       {/* Eliminar cargo de un período pagado */}
       <Dialog open={!!cargoPagadoDialog} onClose={() => !eliminandoCargoPagado && setCargoPagadoDialog(null)} maxWidth="xs" PaperProps={{ sx: { borderRadius: '14px' } }}>
@@ -1121,36 +827,6 @@ export default function ContratoDetalleDrawer({ open, onClose, contrato, indices
         </DialogActions>
       </Dialog>
 
-      {/* Medio de rendición al propietario */}
-      <Dialog open={!!rendicionDialog} onClose={() => setRendicionDialog(null)} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: '14px' } }}>
-        <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700, pb: 1 }}>Recibo del propietario</DialogTitle>
-        <DialogContent>
-          <Typography sx={{ fontSize: '0.8rem', color: '#6B7280', mb: 1.5 }}>
-            ¿Cómo se le rindió el dinero al propietario?
-          </Typography>
-          <RadioGroup
-            value={rendicionDialog?.medio ?? 'transferencia'}
-            onChange={e => setRendicionDialog(prev => ({ ...prev, medio: e.target.value }))}
-          >
-            {[['transferencia', 'Transferencia'], ['efectivo', 'Efectivo']].map(([value, label]) => (
-              <FormControlLabel
-                key={value} value={value} label={label}
-                control={<Radio size="small" sx={{ '&.Mui-checked': { color: ACCENT } }} />}
-                sx={{ '& .MuiFormControlLabel-label': { fontSize: '0.875rem' } }}
-              />
-            ))}
-          </RadioGroup>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2.5 }}>
-          <Button onClick={() => setRendicionDialog(null)} sx={{ textTransform: 'none', borderRadius: '8px', color: '#6B7280' }}>Cancelar</Button>
-          <Button
-            onClick={handleConfirmarRendicion} variant="contained" startIcon={<DownloadIcon sx={{ fontSize: 16 }} />}
-            sx={{ bgcolor: ACCENT, textTransform: 'none', borderRadius: '8px', fontWeight: 600, boxShadow: 'none', '&:hover': { bgcolor: '#047857', boxShadow: 'none' } }}
-          >
-            Descargar recibo
-          </Button>
-        </DialogActions>
-      </Dialog>
     </>
   )
 }

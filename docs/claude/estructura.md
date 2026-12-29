@@ -19,6 +19,10 @@ src/
     PropiedadDetalleDrawer.jsx    # Detalle de propiedad
     contactos/ContactoFormDrawer.jsx
     contratos/ContratoFormDrawer.jsx
+    contratos/RegistrarPagoDialog.jsx  # Diálogo "Registrar pago" de un período (lo usan ContratoDetalleDrawer y PagosPorPeriodo)
+    contratos/EstadoPagoBadge.jsx      # Badge Pagado/Pendiente/Vencido de un período
+    contratos/RecibosPagoMenu.jsx      # Botón + menú de descarga de recibos (inquilino/propietario, con medio de rendición) de un período pagado
+    contratos/RevertirPagoDialog.jsx   # Confirmación de "Revertir pago" (muestra los recibos que se anulan)
     consultas/ConsultaDetalleDrawer.jsx
     prospectos/                   # ProspectoFormDrawer, ContactoDrawer (detalle seguimiento), VisitaDrawer, NegociacionDrawer, CierreDrawer
     dashboard/                    # DashboardFiltros, DashboardKPIs, DeudaPorConsorcioTable, CRMSection
@@ -52,6 +56,7 @@ src/
     MlCallback.jsx                # Callback OAuth de MercadoLibre — ruta /ml-callback (fuera de ProtectedRoute)
     MpCallback.jsx                 # Callback OAuth de Mercado Pago — ruta /mp-callback (fuera de ProtectedRoute)
     Contratos.jsx
+    PagosPorPeriodo.jsx            # ruta /pagos-por-periodo — períodos de alquiler por mes/año con filtros y botón de pago
     WhatsApp.jsx                   # ruta /whatsapp — lista de mensajes + envío (MVP de la integración WhatsApp)
 supabase/
   migrations/                    # SQL manuales, se corren a mano en el SQL Editor de Supabase

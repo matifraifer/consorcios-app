@@ -74,179 +74,209 @@ function mesAnioCapitalizado(fechaConMes) {
   return `${mes.charAt(0).toUpperCase()}${mes.slice(1)} ${y}`
 }
 
-// Arma el PDF de recibo (mismo layout para el recibo del inquilino y el de rendición
-// al propietario, solo cambian los datos que se le pasan) y lo descarga.
-// campo4: 4º dato del recuadro (por defecto, vencimiento del pago).
-// totalLabel/totalMonto: fila final del detalle (por defecto "Total" y recibo.monto).
-async function construirYDescargarRecibo({
-  recibo, clienteConfig,
-  rolLeyenda, nombreCampoLabel, destinatarioNombre, destinatarioApellido,
-  cuotaNumero, mesPeriodo, vencimientoFecha, direccion,
-  conceptoTexto, montoConcepto, cargos, leyenda,
-  firmaIzqLabel, firmaDerLabel, firmaUrl,
-  campo4 = null, totalLabel = 'Total', totalMonto = recibo.monto,
-}) {
-  const [logo, firma] = await Promise.all([tryLoadImage(clienteConfig?.logo_url), tryLoadImage(firmaUrl)])
+// Los recibos salen por duplicado en una sola hoja A4: el original en la mitad de
+// arriba y el duplicado en la de abajo, separados por una línea de corte. Cada copia
+// se dibuja en coordenadas "virtuales" (ancho COPIA_W, origen 0,0) y se escala con k
+// para que entre en su media hoja: si el detalle es largo (muchos cargos, textos que
+// envuelven), se achica todo en proporción en lugar de pasar a una segunda página.
+const PAGE_W = 210
+const PAGE_H = 297
+const MARGIN_X = 16
+const COPIA_W = PAGE_W - MARGIN_X * 2
+const COPIA_PAD_Y = 6
+const COPIA_MAX_H = PAGE_H / 2 - COPIA_PAD_Y * 2
+const PT_MM = 0.3528
 
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
-  const pageW = doc.internal.pageSize.getWidth()
-  const marginX = 16
-  const contentW = pageW - marginX * 2
-  let y = 8
+// Envuelve las llamadas de jsPDF para traducir coordenadas, medidas y tamaños de
+// fuente virtuales a la posición y escala reales de la copia. Al escalar fuente y
+// ancho por igual, el corte de líneas (splitTextToSize) no cambia con k.
+function crearLapiz(doc, ox, oy, k) {
+  const X = v => ox + v * k
+  const Y = v => oy + v * k
+  const S = v => v * k
+  return {
+    doc,
+    fontSize: pt => doc.setFontSize(pt * k),
+    text: (txt, x, y, opts = {}) =>
+      doc.text(txt, X(x), Y(y), opts.maxWidth ? { ...opts, maxWidth: S(opts.maxWidth) } : opts),
+    rect: (x, y, w, h, r) => doc.roundedRect(X(x), Y(y), S(w), S(h), S(r), S(r)),
+    line: (x1, y1, x2, y2) => doc.line(X(x1), Y(y1), X(x2), Y(y2)),
+    image: (img, x, y, w, h) => doc.addImage(img.dataUrl, img.format, X(x), Y(y), S(w), S(h)),
+    split: (txt, w) => doc.splitTextToSize(txt, S(w)),
+    width: txt => doc.getTextWidth(txt) / k,
+  }
+}
 
-  // ── Encabezado ──
+// Dibuja una copia del recibo con el lápiz p y devuelve su alto en unidades virtuales.
+function dibujarCopiaRecibo(p, d) {
+  const {
+    recibo, clienteConfig, logo, firma, copiaLabel,
+    rolLeyenda, nombreCampoLabel, destinatarioNombre, destinatarioApellido,
+    cuotaNumero, mesPeriodo, vencimientoFecha, direccion,
+    conceptoTexto, montoConcepto, cargos, leyenda,
+    firmaIzqLabel, firmaDerLabel, campo4, totalLabel, totalMonto,
+  } = d
+  const { doc } = p
+  const W = COPIA_W
+  let y = 4
+
+  // ── Encabezado: marca + ORIGINAL / DUPLICADO ──
   doc.setFont('helvetica', 'italic')
-  doc.setFontSize(7.5)
+  p.fontSize(7)
   doc.setTextColor(...GRAY)
-  doc.text('Recibo generado por Granito', pageW / 2, y, { align: 'center' })
-  y += 6
+  p.text('Recibo generado por Granito', W / 2, y, { align: 'center' })
+  doc.setFont('helvetica', 'bold')
+  p.fontSize(8.5)
+  doc.setTextColor(...ACCENT)
+  p.text(copiaLabel, W, y, { align: 'right' })
+  y += 3
 
   // ── Sección 1: logo+datos del cliente / "X - documento no válido como factura" / N° y fecha ──
-  const col1W = contentW * 0.3
-  const col2W = contentW * 0.38
-  const sec1H = 40
+  const col1W = W * 0.3
+  const col2W = W * 0.38
+  const sec1H = 32
 
   doc.setDrawColor(...BORDER)
-  doc.roundedRect(marginX, y, contentW, sec1H, 2, 2)
-  doc.line(marginX + col1W, y, marginX + col1W, y + sec1H)
-  doc.line(marginX + col1W + col2W, y, marginX + col1W + col2W, y + sec1H)
+  p.rect(0, y, W, sec1H, 2)
+  p.line(col1W, y, col1W, y + sec1H)
+  p.line(col1W + col2W, y, col1W + col2W, y + sec1H)
 
   // Columna 1: logo (90% del espacio de su banda) + teléfono/dirección del cliente.
   // El logo suele estar limitado por la altura disponible (no por el ancho), asi que
   // para agrandarlo hay que darle mas alto a esta banda, no mas ancho.
-  const logoBandH = 33
+  const logoBandH = 25
   if (logo) {
-    const maxW = col1W * 0.9
-    const maxH = logoBandH * 0.9
-    const ratio = Math.min(maxW / logo.width, maxH / logo.height)
+    const ratio = Math.min((col1W * 0.9) / logo.width, (logoBandH * 0.9) / logo.height)
     const w = logo.width * ratio
     const h = logo.height * ratio
-    doc.addImage(logo.dataUrl, logo.format, marginX + (col1W - w) / 2, y + 1 + (logoBandH - h) / 2, w, h)
+    p.image(logo, (col1W - w) / 2, y + 1 + (logoBandH - h) / 2, w, h)
   } else {
     doc.setFont('helvetica', 'bold')
-    doc.setFontSize(12)
+    p.fontSize(12)
     doc.setTextColor(...DARK)
-    doc.text(clienteConfig?.nombre ?? '', marginX + col1W / 2, y + 1 + logoBandH / 2, { align: 'center', maxWidth: col1W - 6 })
+    p.text(clienteConfig?.nombre ?? '', col1W / 2, y + 1 + logoBandH / 2, { align: 'center', maxWidth: col1W - 6 })
   }
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(6.5)
+  p.fontSize(6.5)
   doc.setTextColor(...GRAY)
-  let clienteInfoY = y + logoBandH + 3
+  let clienteInfoY = y + logoBandH + 2.5
   if (clienteConfig?.telefono) {
-    doc.text(clienteConfig.telefono, marginX + col1W / 2, clienteInfoY, { align: 'center', maxWidth: col1W - 6 })
-    clienteInfoY += 3
+    p.text(clienteConfig.telefono, col1W / 2, clienteInfoY, { align: 'center', maxWidth: col1W - 6 })
+    clienteInfoY += 2.8
   }
   if (clienteConfig?.direccion) {
-    doc.text(clienteConfig.direccion, marginX + col1W / 2, clienteInfoY, { align: 'center', maxWidth: col1W - 6 })
+    p.text(clienteConfig.direccion, col1W / 2, clienteInfoY, { align: 'center', maxWidth: col1W - 6 })
   }
 
   // Columna 2: X + leyendas
-  const col2CenterX = marginX + col1W + col2W / 2
+  const col2CenterX = col1W + col2W / 2
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(22)
+  p.fontSize(20)
   doc.setTextColor(...ACCENT)
-  doc.text('X', col2CenterX, y + 18, { align: 'center' })
+  p.text('X', col2CenterX, y + 13, { align: 'center' })
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(7)
+  p.fontSize(7)
   doc.setTextColor(...GRAY)
-  doc.text('Documento no válido como factura', col2CenterX, y + 27, { align: 'center', maxWidth: col2W - 6 })
+  p.text('Documento no válido como factura', col2CenterX, y + 21, { align: 'center', maxWidth: col2W - 6 })
   doc.setFont('helvetica', 'bold')
-  doc.text(rolLeyenda, col2CenterX, y + 32, { align: 'center', maxWidth: col2W - 6 })
+  p.text(rolLeyenda, col2CenterX, y + 26, { align: 'center', maxWidth: col2W - 6 })
 
   // Columna 3: N° y fecha
-  const col3X = marginX + col1W + col2W + 5
+  const col3X = col1W + col2W + 5
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9)
+  p.fontSize(9)
   doc.setTextColor(...DARK)
-  doc.text('Recibo N°', col3X, y + 17)
-  doc.setFontSize(12)
-  doc.text(fmtNumeroRecibo(recibo.serie, recibo.numero), col3X, y + 23)
+  p.text('Recibo N°', col3X, y + 10)
+  p.fontSize(12)
+  p.text(fmtNumeroRecibo(recibo.serie, recibo.numero), col3X, y + 16)
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(9)
-  doc.text(`Fecha: ${fmtFecha(recibo.fecha_pago)}`, col3X, y + 30)
+  p.fontSize(9)
+  p.text(`Fecha: ${fmtFecha(recibo.fecha_pago)}`, col3X, y + 22.5)
   if (recibo.modificado_at) {
     doc.setFont('helvetica', 'italic')
-    doc.setFontSize(7)
+    p.fontSize(7)
     doc.setTextColor(...GRAY)
-    doc.text(`Recibo modificado el ${fmtFecha(recibo.modificado_at)}`, col3X, y + 35)
+    p.text(`Recibo modificado el ${fmtFecha(recibo.modificado_at)}`, col3X, y + 27.5)
   }
 
-  y += sec1H + 4
+  y += sec1H + 3
 
   // ── Sección 2: datos del destinatario y del pago (2 columnas x 2 filas) ──
-  const sec2H = 26
-  const sec2Row1Y = y + 6
-  const sec2Row2Y = y + 18
-  const sec2ColA = marginX + 5
-  const sec2ColB = marginX + contentW / 2 + 5
+  const sec2H = 22
+  const sec2ColA = 5
+  const sec2ColB = W / 2 + 5
 
   doc.setDrawColor(...BORDER)
-  doc.roundedRect(marginX, y, contentW, sec2H, 2, 2)
-  doc.line(marginX + contentW / 2, y, marginX + contentW / 2, y + sec2H)
-  doc.line(marginX, y + sec2H / 2, marginX + contentW, y + sec2H / 2)
+  p.rect(0, y, W, sec2H, 2)
+  p.line(W / 2, y, W / 2, y + sec2H)
+  p.line(0, y + sec2H / 2, W, y + sec2H / 2)
 
   function campoSec2(label, valor, colX, rowY) {
     doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7.5)
+    p.fontSize(7)
     doc.setTextColor(...GRAY)
-    doc.text(label, colX, rowY)
+    p.text(label, colX, rowY)
     doc.setFont('helvetica', 'bold')
-    doc.setFontSize(10)
+    p.fontSize(9.5)
     doc.setTextColor(...DARK)
-    doc.text(valor, colX, rowY + 5.5, { maxWidth: contentW / 2 - 10 })
+    p.text(valor, colX, rowY + 4.5, { maxWidth: W / 2 - 10 })
   }
 
-  campoSec2(nombreCampoLabel, `${destinatarioApellido}, ${destinatarioNombre}`, sec2ColA, sec2Row1Y)
-  campoSec2('CUOTA', `${cuotaNumero}`, sec2ColB, sec2Row1Y)
-  campoSec2('MES', mesAnioCapitalizado(mesPeriodo), sec2ColA, sec2Row2Y)
-  if (campo4) campoSec2(campo4.label, campo4.valor, sec2ColB, sec2Row2Y)
-  else campoSec2('VENCIMIENTO DEL PAGO', fmtFecha(vencimientoFecha), sec2ColB, sec2Row2Y)
+  campoSec2(nombreCampoLabel, `${destinatarioApellido}, ${destinatarioNombre}`, sec2ColA, y + 4.5)
+  campoSec2('CUOTA', `${cuotaNumero}`, sec2ColB, y + 4.5)
+  campoSec2('MES', mesAnioCapitalizado(mesPeriodo), sec2ColA, y + 15.5)
+  if (campo4) campoSec2(campo4.label, campo4.valor, sec2ColB, y + 15.5)
+  else campoSec2('VENCIMIENTO DEL PAGO', fmtFecha(vencimientoFecha), sec2ColB, y + 15.5)
 
-  y += sec2H + 4
+  y += sec2H + 3
 
   // ── Sección 3: detalle ──
-  const rowH = 7
-  const padTop = 10
-  const padBottomExtra = 4
-  doc.setFontSize(9.5)
+  const detalleFont = 9
+  const rowH = 5.5
+  const rowLH = rowH / (detalleFont * PT_MM) // interlineado = rowH en textos que envuelven
+  const padTop = 9
+  const padBottomExtra = 3
+  p.fontSize(detalleFont)
 
   // Se calculan de antemano los renglones que ocupa cada línea (algunos conceptos
   // envuelven a 2 líneas) para poder dimensionar el recuadro sin que el texto quede
   // pegado al total o al borde inferior.
   function lineasDe(label, valor, montoRow) {
-    const labelW = doc.getTextWidth(`${label} `)
-    const maxWidth = contentW - labelW - (montoRow !== undefined ? 45 : 10)
-    return doc.splitTextToSize(valor, maxWidth)
+    doc.setFont('helvetica', 'bold')
+    const labelW = p.width(`${label} `)
+    doc.setFont('helvetica', 'normal')
+    const maxWidth = W - labelW - (montoRow !== undefined ? 45 : 10)
+    return p.split(valor, maxWidth)
   }
 
   const inmuebleLineas = lineasDe('Inmueble:', direccion)
   const conceptoLineas = lineasDe('Concepto:', conceptoTexto, montoConcepto)
   // Los descuentos (y la comisión en el recibo del propietario) vienen con monto negativo
   const cargosLineas = cargos.map(c =>
-    doc.splitTextToSize(`${Number(c.monto) < 0 ? '-' : '+'} ${c.descripcion}`, contentW - 50))
+    p.split(`${Number(c.monto) < 0 ? '-' : '+'} ${c.descripcion}`, W - 50))
   const rowsCount = inmuebleLineas.length + conceptoLineas.length
     + cargosLineas.reduce((n, l) => n + l.length, 0)
   const sec3H = padTop + rowsCount * rowH + rowH + padBottomExtra // + fila de Total
 
   doc.setDrawColor(...BORDER)
-  doc.roundedRect(marginX, y, contentW, sec3H, 2, 2)
+  p.rect(0, y, W, sec3H, 2)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(8)
+  p.fontSize(7.5)
   doc.setTextColor(...GRAY)
-  doc.text('DETALLE', marginX + 5, y + 5.5)
+  p.text('DETALLE', 5, y + 5)
 
   let itemY = y + padTop
-  doc.setFontSize(9.5)
+  p.fontSize(detalleFont)
 
   function labelValor(label, lineas, montoRow) {
     doc.setFont('helvetica', 'bold')
     doc.setTextColor(...DARK)
-    doc.text(label, marginX + 5, itemY)
-    const labelW = doc.getTextWidth(`${label} `)
+    p.text(label, 5, itemY)
+    const labelW = p.width(`${label} `)
     doc.setFont('helvetica', 'normal')
-    doc.text(lineas, marginX + 5 + labelW, itemY)
+    p.text(lineas, 5 + labelW, itemY, { lineHeightFactor: rowLH })
     if (montoRow !== undefined) {
-      doc.text(`$ ${fmtMonto(montoRow)}`, marginX + contentW - 5, itemY, { align: 'right' })
+      p.text(`$ ${fmtMonto(montoRow)}`, W - 5, itemY, { align: 'right' })
     }
     itemY += rowH * lineas.length
   }
@@ -258,50 +288,84 @@ async function construirYDescargarRecibo({
   doc.setTextColor(...DARK)
   cargos.forEach((c, i) => {
     const esNegativo = Number(c.monto) < 0
-    doc.text(cargosLineas[i], marginX + 5, itemY)
-    doc.text(`${esNegativo ? '- ' : ''}$ ${fmtMonto(Math.abs(Number(c.monto)))}`, marginX + contentW - 5, itemY, { align: 'right' })
+    p.text(cargosLineas[i], 5, itemY, { lineHeightFactor: rowLH })
+    p.text(`${esNegativo ? '- ' : ''}$ ${fmtMonto(Math.abs(Number(c.monto)))}`, W - 5, itemY, { align: 'right' })
     itemY += rowH * cargosLineas[i].length
   })
 
   doc.setDrawColor(...BORDER)
-  doc.line(marginX + 5, itemY - rowH / 2 + 1, marginX + contentW - 5, itemY - rowH / 2 + 1)
+  p.line(5, itemY - rowH / 2 + 1, W - 5, itemY - rowH / 2 + 1)
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(10.5)
+  p.fontSize(10)
   doc.setTextColor(...DARK)
-  doc.text(totalLabel, marginX + 5, itemY + 4)
-  doc.text(`$ ${fmtMonto(totalMonto)}`, marginX + contentW - 5, itemY + 4, { align: 'right' })
+  p.text(totalLabel, 5, itemY + 3.5)
+  p.text(`$ ${fmtMonto(totalMonto)}`, W - 5, itemY + 3.5, { align: 'right' })
 
-  y += sec3H + 5
+  y += sec3H + 4.5
 
   // ── Sección 4: leyenda del recibo ──
+  const leyendaFont = 9
+  const leyendaLH = 1.3
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(10)
+  p.fontSize(leyendaFont)
   doc.setTextColor(...DARK)
-  const leyendaLines = doc.splitTextToSize(leyenda, contentW)
-  doc.text(leyendaLines, marginX, y, { lineHeightFactor: 1.3 })
-  y += leyendaLines.length * 4.8 + 8
+  const leyendaLines = p.split(leyenda, W)
+  p.text(leyendaLines, 0, y, { lineHeightFactor: leyendaLH })
+  y += (leyendaLines.length - 1) * leyendaFont * PT_MM * leyendaLH + 4
 
   // ── Sección 5: firmas ──
   // La firma de la inmobiliaria (si el recibo tiene una) va sobre la línea derecha,
   // así que se deja más aire arriba de las líneas para que entre la imagen.
-  const firmaBandH = 22
-  const firmaY = y + (firma ? firmaBandH + 2 : 8)
-  const firmaColW = contentW / 2 - 10
-  const firmaDerX = marginX + contentW / 2 + 10
+  const firmaBandH = 15
+  const firmaY = y + (firma ? firmaBandH + 1 : 8)
+  const firmaColW = W / 2 - 10
+  const firmaDerX = W / 2 + 10
   if (firma) {
     const ratio = Math.min((firmaColW * 0.8) / firma.width, firmaBandH / firma.height)
     const w = firma.width * ratio
     const h = firma.height * ratio
-    doc.addImage(firma.dataUrl, firma.format, firmaDerX + (firmaColW - w) / 2, firmaY - h - 1, w, h)
+    p.image(firma, firmaDerX + (firmaColW - w) / 2, firmaY - h - 1, w, h)
   }
   doc.setDrawColor(...DARK)
-  doc.line(marginX, firmaY, marginX + firmaColW, firmaY)
-  doc.line(firmaDerX, firmaY, marginX + contentW, firmaY)
+  p.line(0, firmaY, firmaColW, firmaY)
+  p.line(firmaDerX, firmaY, W, firmaY)
 
-  doc.setFontSize(8.5)
+  doc.setFont('helvetica', 'normal')
+  p.fontSize(8)
   doc.setTextColor(...GRAY)
-  doc.text(firmaIzqLabel, marginX + (contentW / 2 - 10) / 2, firmaY + 4.5, { align: 'center' })
-  doc.text(firmaDerLabel, marginX + contentW / 2 + 10 + (contentW / 2 - 10) / 2, firmaY + 4.5, { align: 'center' })
+  p.text(firmaIzqLabel, firmaColW / 2, firmaY + 4, { align: 'center' })
+  p.text(firmaDerLabel, firmaDerX + firmaColW / 2, firmaY + 4, { align: 'center' })
+
+  return firmaY + 5
+}
+
+// Arma el PDF de recibo (mismo layout para el recibo del inquilino y el de rendición
+// al propietario, solo cambian los datos que se le pasan) y lo descarga. Siempre una
+// sola página: original arriba y duplicado abajo.
+// campo4: 4º dato del recuadro (por defecto, vencimiento del pago).
+// totalLabel/totalMonto: fila final del detalle (por defecto "Total" y recibo.monto).
+async function construirYDescargarRecibo({
+  firmaUrl, campo4 = null, totalLabel = 'Total', totalMonto, ...datos
+}) {
+  const { recibo, clienteConfig } = datos
+  const [logo, firma] = await Promise.all([tryLoadImage(clienteConfig?.logo_url), tryLoadImage(firmaUrl)])
+  const d = { ...datos, logo, firma, campo4, totalLabel, totalMonto: totalMonto ?? recibo.monto }
+
+  // Medición en un documento descartable a escala 1 para saber cuánto hay que achicar
+  const medicion = new jsPDF({ unit: 'mm', format: 'a4' })
+  const altoNatural = dibujarCopiaRecibo(crearLapiz(medicion, 0, 0, 1), { ...d, copiaLabel: 'ORIGINAL' })
+  const k = Math.min(1, COPIA_MAX_H / altoNatural)
+  const ox = MARGIN_X + (COPIA_W - COPIA_W * k) / 2
+
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+  dibujarCopiaRecibo(crearLapiz(doc, ox, COPIA_PAD_Y, k), { ...d, copiaLabel: 'ORIGINAL' })
+  dibujarCopiaRecibo(crearLapiz(doc, ox, PAGE_H / 2 + COPIA_PAD_Y, k), { ...d, copiaLabel: 'DUPLICADO' })
+
+  // Línea de corte entre las dos copias
+  doc.setDrawColor(...GRAY)
+  doc.setLineDashPattern([2, 1.5], 0)
+  doc.line(8, PAGE_H / 2, PAGE_W - 8, PAGE_H / 2)
+  doc.setLineDashPattern([], 0)
 
   doc.save(`recibo-${fmtNumeroRecibo(recibo.serie, recibo.numero)}.pdf`)
 }
