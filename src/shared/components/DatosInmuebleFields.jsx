@@ -1,7 +1,8 @@
 import { Box, TextField, Typography } from '@mui/material'
 
 // Campos de nomenclatura catastral y cuentas de servicios del inmueble (propiedades, 0061).
-// Lo usan PropiedadFormDrawer y ContratoFormDrawer para que se vean igual en los dos.
+// Lo usa ContratoFormDrawer. PropiedadFormDrawer arma los mismos campos en su sección "Servicios"
+// (grilla de 2 columnas, igual que PropiedadDetalleDrawer).
 
 const ACCENT = '#065F46'
 

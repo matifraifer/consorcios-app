@@ -2,18 +2,23 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Box, Typography, Drawer, IconButton, TextField,
   Button, Alert, CircularProgress, Select, MenuItem,
-  FormControl, Grid, LinearProgress, Tooltip, Autocomplete, Checkbox,
+  FormControl, Grid, LinearProgress, Tooltip, Autocomplete, Checkbox, InputAdornment,
 } from '@mui/material'
 import UploadFileIcon       from '@mui/icons-material/UploadFile'
 import CloseIcon            from '@mui/icons-material/Close'
-import SellIcon             from '@mui/icons-material/Sell'
 import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate'
 import AddIcon              from '@mui/icons-material/Add'
 import RoomIcon             from '@mui/icons-material/Room'
 import CloseRoundedIcon     from '@mui/icons-material/CloseRounded'
+import PersonIcon           from '@mui/icons-material/Person'
+import SquareFootIcon       from '@mui/icons-material/SquareFoot'
+import CropFreeIcon         from '@mui/icons-material/CropFree'
+import MeetingRoomIcon      from '@mui/icons-material/MeetingRoomOutlined'
+import BedIcon              from '@mui/icons-material/BedOutlined'
+import BathtubIcon          from '@mui/icons-material/BathtubOutlined'
+import DirectionsCarIcon    from '@mui/icons-material/DirectionsCarOutlined'
 import ContactoFormDrawer from '../../crm/components/contactos/ContactoFormDrawer.jsx'
 import DocumentacionRespaldatoriaSection from '../../../shared/components/DocumentacionRespaldatoriaSection'
-import DatosInmuebleFields from '../../../shared/components/DatosInmuebleFields'
 import imageCompression from 'browser-image-compression'
 import { buscarContactos, buscarContactosCoincidentes, getPropiedadContactos, setPropiedadContactos, vincularPropietariosPropiedad } from '../../crm/services/crm'
 import { CAMPOS_INMUEBLE, createPropiedad, deletePropiedadImagen, extraerDatosPropiedad, getPropiedadImagenes, getPublicImageUrl, insertPropiedadImagenes, updatePropiedad, uploadPropiedadImagen } from '../services/propiedades'
@@ -109,44 +114,109 @@ async function conCoincidencias(persona) {
   }
 }
 
+const INK   = '#0F172A'
+const TEXT  = '#1F2937'
+const FAINT = '#64748B'
+const LINE  = '#E3E8E5'
+const BG    = '#F7F9F8'
+
 const fieldSx = {
   '& .MuiOutlinedInput-root': {
-    borderRadius: '8px', fontSize: '0.875rem',
+    borderRadius: '8px', fontSize: '0.85rem', color: TEXT, bgcolor: 'white',
     '& fieldset': { borderColor: '#E5E7EB' },
     '&:hover fieldset': { borderColor: ACCENT },
     '&.Mui-focused fieldset': { borderColor: ACCENT, borderWidth: 1 },
   },
+  '& .MuiFormHelperText-root': { fontSize: '0.72rem', color: FAINT, mx: 0 },
 }
 
 const selectSx = {
-  fontSize: '0.875rem', borderRadius: '8px',
+  fontSize: '0.85rem', borderRadius: '8px', color: TEXT, bgcolor: 'white',
   '& .MuiOutlinedInput-notchedOutline': { borderColor: '#E5E7EB' },
   '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: ACCENT },
   '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: ACCENT, borderWidth: 1 },
 }
 
+const menuItemSx = { fontSize: '0.85rem' }
+
 function Label({ children, required }) {
   return (
     <Box display="flex" alignItems="center" gap={0.5} mb={0.5}>
-      <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: '#374151' }}>
+      <Typography sx={{ fontSize: '0.78rem', color: FAINT }}>
         {children}
       </Typography>
       {required && (
-        <Typography component="span" sx={{ fontSize: '0.72rem', fontWeight: 700, color: '#EF4444', lineHeight: 1 }}>*</Typography>
+        <Typography component="span" sx={{ fontSize: '0.78rem', fontWeight: 700, color: '#EF4444', lineHeight: 1 }}>*</Typography>
       )}
     </Box>
   )
 }
 
-function SectionTitle({ children }) {
+// Misma estructura que PropiedadDetalleDrawer: título en minúscula y línea divisoria superior
+function Section({ title, first = false, children }) {
   return (
-    <Typography sx={{
-      fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.08em',
-      textTransform: 'uppercase', color: ACCENT, mb: 1.5, mt: 3,
-    }}>
+    <Box component="section" sx={{ pt: first ? 2.5 : 3, mt: first ? 0 : 3, borderTop: first ? 'none' : `1px solid ${LINE}` }}>
+      {title && (
+        <Typography component="h3" sx={{ fontSize: '0.9rem', fontWeight: 700, color: INK, mb: 1.75 }}>
+          {title}
+        </Typography>
+      )}
       {children}
-    </Typography>
+    </Box>
   )
+}
+
+// Grilla de 2 columnas; los hijos con `full` ocupan el ancho completo
+function FormGrid({ children }) {
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2, rowGap: 1.75 }}>
+      {children}
+    </Box>
+  )
+}
+
+function Cell({ full = false, children }) {
+  return <Box sx={{ gridColumn: full ? '1 / -1' : 'auto', minWidth: 0 }}>{children}</Box>
+}
+
+// Campo con ícono (como en el detalle); el tooltip del ícono dice qué representa
+function IconField({ icon: Icon, label, children }) {
+  return (
+    <Box display="flex" alignItems="center" gap={1.25} minWidth={0}>
+      <Tooltip title={label} arrow placement="top">
+        <Box
+          tabIndex={0}
+          aria-label={label}
+          sx={{
+            width: 34, height: 34, borderRadius: '9px', bgcolor: '#ECFDF5', flexShrink: 0,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'help',
+            outline: 'none', '&:focus-visible': { boxShadow: `0 0 0 2px ${ACCENT}` },
+          }}
+        >
+          <Icon sx={{ fontSize: 18, color: ACCENT }} />
+        </Box>
+      </Tooltip>
+      <Box flex={1} minWidth={0}>{children}</Box>
+    </Box>
+  )
+}
+
+function ReadOnlyField({ label, value }) {
+  return (
+    <Box>
+      <Typography sx={{ fontSize: '0.78rem', color: FAINT, mb: 0.25 }}>{label}</Typography>
+      <Typography sx={{ fontSize: '0.85rem', fontWeight: value ? 500 : 400, color: value ? TEXT : FAINT, fontVariantNumeric: 'tabular-nums' }}>
+        {value || '—'}
+      </Typography>
+    </Box>
+  )
+}
+
+function fmtDate(d) {
+  if (!d) return null
+  const s = d.includes('T') ? d.split('T')[0] : d
+  const [y, m, day] = s.split('-')
+  return `${day}/${m}/${y}`
 }
 
 export default function PropiedadFormDrawer({ open, onClose, mode, propiedad, onSaved, clienteId, defaultTipoOperacion }) {
@@ -589,36 +659,38 @@ export default function PropiedadFormDrawer({ open, onClose, mode, propiedad, on
     }
   }
 
+  const tieneCoordenadas = !isNaN(parseFloat(form.latitud)) && !isNaN(parseFloat(form.longitud))
+
   return (
     <>
       <Drawer
         anchor="right"
         open={open}
         onClose={onClose}
-        slotProps={{ paper: { sx: { width: 580, bgcolor: 'white', display: 'flex', flexDirection: 'column' } } }}
+        slotProps={{ paper: { sx: { width: { xs: '100vw', sm: 520 }, bgcolor: BG, display: 'flex', flexDirection: 'column' } } }}
       >
         {/* Header */}
-        <Box sx={{ px: 3, py: 2.5, borderBottom: '1px solid #E5E7EB', flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Box display="flex" alignItems="center" gap={1.25}>
-            <Box sx={{ width: 28, height: 28, borderRadius: '7px', bgcolor: '#ECFDF5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <SellIcon sx={{ fontSize: 15, color: ACCENT }} />
-            </Box>
-            <Box>
-              <Typography sx={{ fontSize: '0.95rem', fontWeight: 700, color: '#111827', lineHeight: 1.2 }}>
-                {mode === 'edit' ? 'Editar propiedad' : 'Nueva propiedad'}
-              </Typography>
-              <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF' }}>
-                {mode === 'edit' ? propiedad?.titulo || 'Sin título' : 'Completá los datos de la propiedad'}
-              </Typography>
-            </Box>
-          </Box>
-          <IconButton size="small" onClick={onClose}><CloseIcon fontSize="small" /></IconButton>
+        <Box sx={{
+          px: 3, py: 1.5, borderBottom: '1px solid #E5E7EB', flexShrink: 0, bgcolor: 'white',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2,
+        }}>
+          <Typography sx={{ fontSize: '0.95rem', fontWeight: 700, color: INK }}>
+            {mode === 'edit' ? 'Editar propiedad' : 'Nueva propiedad'}
+          </Typography>
+          <IconButton
+            size="small"
+            onClick={onClose}
+            aria-label="Cerrar"
+            sx={{ bgcolor: '#FEE2E2', color: '#DC2626', '&:hover': { bgcolor: '#FECACA' } }}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
         </Box>
 
         {/* Body */}
         <Box sx={{ flex: 1, overflowY: 'auto', px: 3, pb: 4 }}>
           {mode !== 'edit' && (
-            <Box mt={2}>
+            <Box mt={2.5}>
               <input ref={iaFileRef} type="file" hidden multiple accept={ACCEPT_DOCUMENTOS_PROPIEDAD} onChange={handleIaFilesSelected} />
               <Button
                 variant="outlined"
@@ -660,7 +732,7 @@ export default function PropiedadFormDrawer({ open, onClose, mode, propiedad, on
               >
                 {extrayendo ? 'Leyendo documentos...' : 'Cargar documentos y autocompletar'}
               </Button>
-              <Typography sx={{ fontSize: '0.68rem', color: '#9CA3AF', mt: 0.75 }}>
+              <Typography sx={{ fontSize: '0.72rem', color: FAINT, mt: 0.75 }}>
                 Hasta {MAX_ARCHIVOS_PROPIEDAD} archivos: escritura, boleto, plano, tasación o fotos (PDF, Word, JPG, PNG o WEBP).
                 Los documentos se procesan con un servicio de inteligencia artificial externo.
               </Typography>
@@ -674,552 +746,579 @@ export default function PropiedadFormDrawer({ open, onClose, mode, propiedad, on
 
           <form id="prop-form" onSubmit={handleSubmit}>
 
-            {/* ── 1. Título ── */}
-            <SectionTitle>Título de la publicación</SectionTitle>
-            <Box mb={2}>
-              <Label>Título</Label>
-              <TextField fullWidth size="small" value={form.titulo}
-                onChange={e => set('titulo', e.target.value)}
-                placeholder="Ej: Casa en Capital con jardín y cochera"
-                sx={fieldSx} />
-            </Box>
+            {/* 1. Fotos */}
+            <Section first>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                style={{ display: 'none' }}
+                onChange={handleFilesSelected}
+              />
 
-            {/* ── 2. Ubicación ── */}
-            <SectionTitle>Ubicación</SectionTitle>
-
-            <Grid container spacing={1.5} mb={2}>
-              <Grid item xs={6}>
-                <Label>Provincia</Label>
-                <FormControl fullWidth size="small">
-                  <Select value={form.provincia} displayEmpty onChange={e => handleProvinciaChange(e.target.value)} sx={selectSx}>
-                    <MenuItem value="" disabled sx={{ fontSize: '0.875rem', color: '#9CA3AF' }}>Seleccionar</MenuItem>
-                    {PROVINCIAS.map(p => <MenuItem key={p} value={p} sx={{ fontSize: '0.875rem' }}>{p}</MenuItem>)}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={6}>
-                <Label>Localidad</Label>
-                {isSanJuan ? (
-                  <FormControl fullWidth size="small">
-                    <Select
-                      value={form.localidad}
-                      displayEmpty
-                      disabled={!form.provincia}
-                      onChange={e => set('localidad', e.target.value)}
-                      sx={selectSx}
+              {images.length > 0 && (
+                <Box display="flex" flexWrap="wrap" gap={1.25} mb={1.5}>
+                  {images.map((img, index) => (
+                    <Box
+                      key={index}
+                      draggable
+                      onDragStart={() => handleDragStart(index)}
+                      onDragOver={e => handleDragOver(e, index)}
+                      onDrop={() => handleDrop(index)}
+                      onDragEnd={() => setDragOver(null)}
+                      sx={{
+                        position: 'relative', width: 104, height: 78,
+                        borderRadius: '8px', overflow: 'hidden', flexShrink: 0,
+                        border: dragOver === index
+                          ? `2px solid ${ACCENT}`
+                          : img.type === 'new'
+                            ? '1px dashed #10B981'
+                            : '1px solid #E5E7EB',
+                        cursor: 'grab',
+                        opacity: dragIndexRef.current === index ? 0.5 : 1,
+                        transition: 'border 0.1s, opacity 0.1s',
+                      }}
                     >
-                      <MenuItem value="" disabled sx={{ fontSize: '0.875rem', color: '#9CA3AF' }}>Seleccionar</MenuItem>
-                      {LOCALIDADES_SAN_JUAN.map(l => <MenuItem key={l} value={l} sx={{ fontSize: '0.875rem' }}>{l}</MenuItem>)}
+                      <Box
+                        component="img"
+                        src={img.type === 'existing' ? img.publicUrl : img.preview}
+                        alt=""
+                        sx={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
+                      />
+                      {index === 0 && (
+                        <Box sx={{
+                          position: 'absolute', bottom: 0, left: 0, right: 0,
+                          bgcolor: 'rgba(6,95,70,0.85)', px: 0.75, py: 0.25,
+                          display: 'flex', justifyContent: 'center',
+                        }}>
+                          <Typography sx={{ fontSize: '0.66rem', fontWeight: 600, color: 'white' }}>
+                            Principal
+                          </Typography>
+                        </Box>
+                      )}
+                      <IconButton
+                        size="small"
+                        aria-label="Quitar foto"
+                        onClick={() => removeImage(index)}
+                        sx={{
+                          position: 'absolute', top: 2, right: 2,
+                          bgcolor: 'rgba(0,0,0,0.55)', color: '#fff', p: 0.25,
+                          '&:hover': { bgcolor: 'rgba(239,68,68,0.85)' },
+                        }}
+                      >
+                        <CloseIcon sx={{ fontSize: 12 }} />
+                      </IconButton>
+                    </Box>
+                  ))}
+                </Box>
+              )}
+
+              <Box display="flex" alignItems="center" gap={1.5} flexWrap="wrap">
+                <Button
+                  variant="outlined"
+                  startIcon={<AddPhotoAlternateIcon sx={{ fontSize: 16 }} />}
+                  onClick={() => fileInputRef.current?.click()}
+                  sx={{
+                    borderColor: '#E5E7EB', color: TEXT, bgcolor: 'white', borderRadius: '8px',
+                    textTransform: 'none', fontSize: '0.8rem', fontWeight: 500,
+                    '&:hover': { borderColor: ACCENT, color: ACCENT, bgcolor: '#F0FDF4' },
+                  }}
+                >
+                  Agregar fotos
+                </Button>
+                <Typography sx={{ fontSize: '0.74rem', color: FAINT }}>
+                  {images.length === 0
+                    ? 'La primera foto será la principal de la publicación.'
+                    : 'Arrastrá las fotos para cambiar el orden. La primera es la principal.'}
+                </Typography>
+              </Box>
+            </Section>
+
+            {/* 2. Características de la operación */}
+            <Section title="Características de la operación">
+              <FormGrid>
+                <Cell full>
+                  <Label>Título</Label>
+                  <TextField fullWidth size="small" value={form.titulo}
+                    onChange={e => set('titulo', e.target.value)}
+                    placeholder="Ej: Casa en Capital con jardín y cochera"
+                    sx={fieldSx} />
+                </Cell>
+                <Cell>
+                  <Label>Estado</Label>
+                  <FormControl fullWidth size="small">
+                    <Select value={form.estado} onChange={e => set('estado', e.target.value)} sx={selectSx}>
+                      {ESTADOS.map(s => <MenuItem key={s} value={s} sx={menuItemSx}>{s}</MenuItem>)}
                     </Select>
                   </FormControl>
-                ) : (
+                </Cell>
+                <Cell>
+                  <Label required>Precio</Label>
+                  <TextField
+                    fullWidth size="small" type="number" value={form.precio_publicacion}
+                    onChange={e => set('precio_publicacion', e.target.value)}
+                    inputProps={{ min: 0 }}
+                    sx={fieldSx}
+                    slotProps={{
+                      input: {
+                        startAdornment: (
+                          <InputAdornment position="start" sx={{ mr: 0.5 }}>
+                            <Select
+                              variant="standard"
+                              disableUnderline
+                              value={form.moneda}
+                              onChange={e => set('moneda', e.target.value)}
+                              inputProps={{ 'aria-label': 'Moneda' }}
+                              sx={{ fontSize: '0.85rem', fontWeight: 600, color: ACCENT, '& .MuiSelect-select': { py: 0 } }}
+                            >
+                              {MONEDAS.map(m => <MenuItem key={m} value={m} sx={menuItemSx}>{m}</MenuItem>)}
+                            </Select>
+                          </InputAdornment>
+                        ),
+                      },
+                    }}
+                  />
+                </Cell>
+                <Cell>
+                  <Label required>Tipo de propiedad</Label>
+                  <FormControl fullWidth size="small">
+                    <Select value={form.tipo_propiedad} displayEmpty onChange={e => set('tipo_propiedad', e.target.value)} sx={selectSx}>
+                      <MenuItem value="" disabled sx={{ ...menuItemSx, color: FAINT }}>Seleccionar</MenuItem>
+                      {TIPOS.map(t => <MenuItem key={t} value={t} sx={menuItemSx}>{t}</MenuItem>)}
+                    </Select>
+                  </FormControl>
+                </Cell>
+                <Cell>
+                  <Label required>Tipo de operación</Label>
+                  <FormControl fullWidth size="small">
+                    <Select value={form.tipo_operacion} onChange={e => set('tipo_operacion', e.target.value)} sx={selectSx}>
+                      {TIPOS_OPERACION.map(t => <MenuItem key={t} value={t} sx={menuItemSx}>{t}</MenuItem>)}
+                    </Select>
+                  </FormControl>
+                </Cell>
+              </FormGrid>
+            </Section>
+
+            {/* 3. Características de la propiedad */}
+            <Section title="Características de la propiedad">
+              <Box mb={2.25}>
+                <Label>Descripción</Label>
+                <TextField fullWidth multiline minRows={4} size="small" value={form.descripcion}
+                  onChange={e => set('descripcion', e.target.value)}
+                  placeholder="Describí las características destacadas de la propiedad"
+                  sx={fieldSx} />
+              </Box>
+              <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2, rowGap: 1.5 }}>
+                <IconField icon={SquareFootIcon} label="Metros cubiertos">
+                  <TextField fullWidth size="small" type="number" value={form.metros_cubiertos}
+                    onChange={e => set('metros_cubiertos', e.target.value)} inputProps={{ min: 0, 'aria-label': 'Metros cubiertos' }} sx={fieldSx}
+                    slotProps={{ input: { endAdornment: <InputAdornment position="end"><Typography sx={{ fontSize: '0.8rem', color: FAINT }}>m²</Typography></InputAdornment> } }} />
+                </IconField>
+                <IconField icon={CropFreeIcon} label="Metros totales">
+                  <TextField fullWidth size="small" type="number" value={form.metros_totales}
+                    onChange={e => set('metros_totales', e.target.value)} inputProps={{ min: 0, 'aria-label': 'Metros totales' }} sx={fieldSx}
+                    slotProps={{ input: { endAdornment: <InputAdornment position="end"><Typography sx={{ fontSize: '0.8rem', color: FAINT }}>m²</Typography></InputAdornment> } }} />
+                </IconField>
+                <IconField icon={MeetingRoomIcon} label="Ambientes">
+                  <TextField fullWidth size="small" type="number" value={form.ambientes}
+                    onChange={e => set('ambientes', e.target.value)} inputProps={{ min: 0, 'aria-label': 'Ambientes' }} sx={fieldSx} />
+                </IconField>
+                <IconField icon={BedIcon} label="Dormitorios">
+                  <TextField fullWidth size="small" type="number" value={form.dormitorios}
+                    onChange={e => set('dormitorios', e.target.value)} inputProps={{ min: 0, 'aria-label': 'Dormitorios' }} sx={fieldSx} />
+                </IconField>
+                <IconField icon={BathtubIcon} label="Baños">
+                  <TextField fullWidth size="small" type="number" value={form.banios}
+                    onChange={e => set('banios', e.target.value)} inputProps={{ min: 0, 'aria-label': 'Baños' }} sx={fieldSx} />
+                </IconField>
+                <IconField icon={DirectionsCarIcon} label="Cochera">
+                  <FormControl fullWidth size="small">
+                    <Select value={form.cochera ? 'si' : 'no'} onChange={e => set('cochera', e.target.value === 'si')}
+                      inputProps={{ 'aria-label': 'Cochera' }} sx={selectSx}>
+                      <MenuItem value="no" sx={menuItemSx}>No</MenuItem>
+                      <MenuItem value="si" sx={menuItemSx}>Sí</MenuItem>
+                    </Select>
+                  </FormControl>
+                </IconField>
+              </Box>
+            </Section>
+
+            {/* 4. Ubicación */}
+            <Section title="Ubicación">
+              <FormGrid>
+                <Cell>
+                  <Label>Localidad</Label>
+                  {isSanJuan ? (
+                    <FormControl fullWidth size="small">
+                      <Select value={form.localidad} displayEmpty onChange={e => set('localidad', e.target.value)} sx={selectSx}>
+                        <MenuItem value="" disabled sx={{ ...menuItemSx, color: FAINT }}>Seleccionar</MenuItem>
+                        {LOCALIDADES_SAN_JUAN.map(l => <MenuItem key={l} value={l} sx={menuItemSx}>{l}</MenuItem>)}
+                      </Select>
+                    </FormControl>
+                  ) : (
+                    <TextField
+                      fullWidth size="small"
+                      value={form.localidad}
+                      disabled={!form.provincia}
+                      onChange={e => set('localidad', e.target.value)}
+                      placeholder={form.provincia ? 'Ingresá la localidad' : 'Elegí la provincia primero'}
+                      sx={fieldSx}
+                    />
+                  )}
+                </Cell>
+                <Cell>
+                  <Label>Provincia</Label>
+                  <FormControl fullWidth size="small">
+                    <Select value={form.provincia} displayEmpty onChange={e => handleProvinciaChange(e.target.value)} sx={selectSx}>
+                      <MenuItem value="" disabled sx={{ ...menuItemSx, color: FAINT }}>Seleccionar</MenuItem>
+                      {PROVINCIAS.map(p => <MenuItem key={p} value={p} sx={menuItemSx}>{p}</MenuItem>)}
+                    </Select>
+                  </FormControl>
+                </Cell>
+                <Cell full>
+                  <Label>Dirección</Label>
+                  <TextField fullWidth size="small" value={form.direccion}
+                    onChange={e => set('direccion', e.target.value)}
+                    placeholder="Calle y número"
+                    sx={fieldSx} />
+                </Cell>
+                <Cell full>
+                  <Label>Coordenadas</Label>
                   <TextField
                     fullWidth size="small"
-                    value={form.localidad}
-                    disabled={!form.provincia}
-                    onChange={e => set('localidad', e.target.value)}
-                    placeholder={form.provincia ? 'Ingresá la localidad' : 'Seleccioná una provincia primero'}
+                    value={[form.latitud, form.longitud].filter(Boolean).join(', ')}
+                    onChange={e => {
+                      const raw = e.target.value
+                      const commaIdx = raw.indexOf(',')
+                      if (commaIdx !== -1) {
+                        setForm(prev => ({ ...prev, latitud: raw.slice(0, commaIdx).trim(), longitud: raw.slice(commaIdx + 1).trim() }))
+                      } else {
+                        setForm(prev => ({ ...prev, latitud: raw.trim(), longitud: '' }))
+                      }
+                    }}
+                    placeholder="Ej: -31.5375, -68.5364"
+                    helperText="En Google Maps, clic derecho sobre el punto y copiá las coordenadas."
                     sx={fieldSx}
                   />
-                )}
-              </Grid>
-            </Grid>
+                </Cell>
+              </FormGrid>
+              {tieneCoordenadas ? (
+                <Box mt={2} sx={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid #E5E7EB', height: 200 }}>
+                  <Box
+                    component="iframe"
+                    title="Mapa"
+                    src={`https://www.google.com/maps?q=${form.latitud},${form.longitud}&output=embed`}
+                    sx={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </Box>
+              ) : (
+                <Box mt={1.5} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <RoomIcon sx={{ fontSize: 16, color: '#D1D5DB' }} />
+                  <Typography sx={{ fontSize: '0.78rem', color: FAINT }}>Cargá las coordenadas para ver el mapa</Typography>
+                </Box>
+              )}
+            </Section>
 
-            <Box mb={2}>
-              <Label>Dirección</Label>
-              <TextField fullWidth size="small" value={form.direccion}
-                onChange={e => set('direccion', e.target.value)}
-                placeholder="Calle y número"
-                sx={fieldSx} />
-            </Box>
+            {/* 5. Servicios */}
+            <Section title="Servicios">
+              <FormGrid>
+                <Cell full>
+                  <Label>Nomenclatura catastral</Label>
+                  <TextField fullWidth size="small" value={form.nomenclatura_catastral}
+                    onChange={e => set('nomenclatura_catastral', e.target.value)} sx={fieldSx} />
+                </Cell>
+                <Cell>
+                  <Label>Agua</Label>
+                  <TextField fullWidth size="small" value={form.servicio_agua}
+                    onChange={e => set('servicio_agua', e.target.value)} placeholder="Cuenta o suministro" sx={fieldSx} />
+                </Cell>
+                <Cell>
+                  <Label>Gas</Label>
+                  <TextField fullWidth size="small" value={form.servicio_gas}
+                    onChange={e => set('servicio_gas', e.target.value)} placeholder="Cuenta o suministro" sx={fieldSx} />
+                </Cell>
+                <Cell>
+                  <Label>Energía</Label>
+                  <TextField fullWidth size="small" value={form.servicio_energia}
+                    onChange={e => set('servicio_energia', e.target.value)} placeholder="Cuenta o suministro" sx={fieldSx} />
+                </Cell>
+                <Cell>
+                  <Label>Cuenta municipal</Label>
+                  <TextField fullWidth size="small" value={form.servicio_municipalidad}
+                    onChange={e => set('servicio_municipalidad', e.target.value)} sx={fieldSx} />
+                </Cell>
+              </FormGrid>
+            </Section>
 
-            {/* Coordenadas */}
-            <Box mb={2}>
-              <Label>Coordenadas</Label>
-              <TextField
-                fullWidth size="small"
-                value={[form.latitud, form.longitud].filter(Boolean).join(', ')}
-                onChange={e => {
-                  const raw = e.target.value
-                  const commaIdx = raw.indexOf(',')
-                  if (commaIdx !== -1) {
-                    setForm(prev => ({ ...prev, latitud: raw.slice(0, commaIdx).trim(), longitud: raw.slice(commaIdx + 1).trim() }))
-                  } else {
-                    setForm(prev => ({ ...prev, latitud: raw.trim(), longitud: '' }))
-                  }
-                }}
-                placeholder="Ej: -31.5375, -68.5364"
-                helperText="Pegá las coordenadas de Google Maps directamente (clic derecho → copiar coordenadas)"
-                sx={{ ...fieldSx, '& .MuiFormHelperText-root': { fontSize: '0.68rem', color: '#9CA3AF', mx: 0 } }}
+            {/* 6. Contactos vinculados (incluye los propietarios detectados por IA) */}
+            <Section title="Contactos vinculados">
+              {propietariosIA.length > 0 && (
+                <Box mb={2.5}>
+                  <Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: TEXT, mb: 0.5 }}>
+                    Propietarios detectados
+                  </Typography>
+                  <Typography sx={{ fontSize: '0.78rem', color: FAINT, mb: 1.5 }}>
+                    Marcá las personas que querés cargar como propietario. Al guardar se crean como contacto (o se usa el contacto existente) y se vinculan a la propiedad.
+                  </Typography>
+                  {propietariosIA.map(p => {
+                    const porDni = p.coincidencias.find(c => c.coincidencia === 'dni')
+                    const porNombre = p.coincidencias.filter(c => c.coincidencia === 'nombre')
+                    return (
+                      <Box key={p.key} sx={{
+                        border: `1px solid ${p.incluir ? '#A7F3D0' : '#E5E7EB'}`, bgcolor: p.incluir ? '#F0FDF4' : '#FFFFFF',
+                        borderRadius: '10px', p: 1.5, mb: 1.5,
+                      }}>
+                        <Box display="flex" alignItems="center" gap={1} mb={p.incluir ? 1 : 0}>
+                          <Checkbox size="small" checked={p.incluir} onChange={e => setPersona(p.key, 'incluir', e.target.checked)}
+                            sx={{ p: 0.25, color: '#D1D5DB', '&.Mui-checked': { color: ACCENT } }} />
+                          <Box flex={1} minWidth={0}>
+                            <Typography sx={{ fontSize: '0.84rem', fontWeight: 600, color: TEXT }}>
+                              {[p.apellido, p.nombre].filter(Boolean).join(', ') || 'Sin nombre'}
+                            </Typography>
+                            {p.documento && (
+                              <Typography sx={{ fontSize: '0.72rem', color: FAINT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                Fuente: {p.documento}
+                              </Typography>
+                            )}
+                          </Box>
+                          <Box sx={{ px: 0.75, py: 0.2, borderRadius: '5px', flexShrink: 0,
+                            bgcolor: p.rol === 'titular' ? '#ECFDF5' : '#F3F4F6',
+                            border: `1px solid ${p.rol === 'titular' ? '#A7F3D0' : '#E5E7EB'}` }}>
+                            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: p.rol === 'titular' ? ACCENT : FAINT }}>
+                              {ROL_PERSONA_LABEL[p.rol]}
+                            </Typography>
+                          </Box>
+                        </Box>
+
+                        {p.incluir && (
+                          <>
+                            <Grid container spacing={1}>
+                              <Grid item xs={6}>
+                                <Label required>Nombre</Label>
+                                <TextField fullWidth size="small" value={p.nombre} sx={fieldSx}
+                                  onChange={e => setPersona(p.key, 'nombre', e.target.value)}
+                                  onBlur={() => refrescarCoincidencias(p.key)} />
+                              </Grid>
+                              <Grid item xs={6}>
+                                <Label required>Apellido</Label>
+                                <TextField fullWidth size="small" value={p.apellido} sx={fieldSx}
+                                  onChange={e => setPersona(p.key, 'apellido', e.target.value)}
+                                  onBlur={() => refrescarCoincidencias(p.key)} />
+                              </Grid>
+                              <Grid item xs={4}>
+                                <Label>DNI</Label>
+                                <TextField fullWidth size="small" value={p.dni} sx={fieldSx}
+                                  onChange={e => setPersona(p.key, 'dni', e.target.value.replace(/\D/g, ''))}
+                                  onBlur={() => refrescarCoincidencias(p.key)} />
+                              </Grid>
+                              <Grid item xs={4}>
+                                <Label>Teléfono</Label>
+                                <TextField fullWidth size="small" value={p.telefono} sx={fieldSx}
+                                  onChange={e => setPersona(p.key, 'telefono', e.target.value)} />
+                              </Grid>
+                              <Grid item xs={4}>
+                                <Label>Email</Label>
+                                <TextField fullWidth size="small" value={p.email} sx={fieldSx}
+                                  onChange={e => setPersona(p.key, 'email', e.target.value)} />
+                              </Grid>
+                            </Grid>
+
+                            {porDni ? (
+                              <Alert severity="info" sx={{ mt: 1, borderRadius: '8px', fontSize: '0.76rem', py: 0 }}>
+                                Ya existe en contactos con el mismo DNI: <strong>{porDni.apellido}, {porDni.nombre}</strong>. Se vinculará ese contacto.
+                                Si el DNI está mal leído, corregilo.
+                              </Alert>
+                            ) : porNombre.length > 0 && (
+                              <Box mt={1}>
+                                <Label>Ya existe un contacto con el mismo nombre</Label>
+                                <FormControl fullWidth size="small">
+                                  <Select value={p.contactoId ?? 'nuevo'} sx={selectSx}
+                                    onChange={e => setPersona(p.key, 'contactoId', e.target.value === 'nuevo' ? null : e.target.value)}>
+                                    <MenuItem value="nuevo" sx={menuItemSx}>Crear un contacto nuevo</MenuItem>
+                                    {porNombre.map(c => (
+                                      <MenuItem key={c.id} value={c.id} sx={menuItemSx}>
+                                        Usar existente: {c.apellido}, {c.nombre}{c.dni ? `, DNI ${c.dni}` : ''}
+                                      </MenuItem>
+                                    ))}
+                                  </Select>
+                                </FormControl>
+                              </Box>
+                            )}
+                          </>
+                        )}
+                      </Box>
+                    )
+                  })}
+                </Box>
+              )}
+
+              {loadingContactos ? (
+                <Box display="flex" alignItems="center" gap={1}>
+                  <CircularProgress size={13} sx={{ color: FAINT }} />
+                  <Typography sx={{ fontSize: '0.78rem', color: FAINT }}>Cargando contactos...</Typography>
+                </Box>
+              ) : (
+                <>
+                  {contactosVinculados.length > 0 && (
+                    <Box mb={1.5} sx={{ border: '1px solid #E5E7EB', borderRadius: '10px', overflow: 'hidden', bgcolor: 'white' }}>
+                      {contactosVinculados.map((c, i) => (
+                        <Box key={c.id} sx={{
+                          display: 'flex', alignItems: 'center', gap: 1.5, px: 1.5, py: 1.25,
+                          borderBottom: i < contactosVinculados.length - 1 ? '1px solid #F3F4F6' : 'none',
+                        }}>
+                          <Box sx={{ width: 30, height: 30, borderRadius: '50%', bgcolor: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                            <PersonIcon sx={{ fontSize: 16, color: FAINT }} />
+                          </Box>
+                          <Box flex={1} minWidth={0}>
+                            <Typography sx={{ fontSize: '0.84rem', fontWeight: 600, color: TEXT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {c.apellido}, {c.nombre}
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.76rem', color: FAINT }}>
+                              {[c.dni && `DNI ${c.dni}`, c.telefono].filter(Boolean).join(', ')}
+                            </Typography>
+                          </Box>
+                          {(c.tipos?.length > 0 || c.tipo) && (
+                            <Box display="flex" gap={0.5} flexShrink={0} flexWrap="wrap" justifyContent="flex-end">
+                              {(c.tipos?.length ? c.tipos : [c.tipo]).map(t => {
+                                const m = tipoContactoMeta(t)
+                                return (
+                                  <Box key={t} sx={{ px: 0.75, py: 0.25, borderRadius: '5px', bgcolor: m.bg, border: `1px solid ${m.border}` }}>
+                                    <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: m.color }}>{t}</Typography>
+                                  </Box>
+                                )
+                              })}
+                            </Box>
+                          )}
+                          <Tooltip title="Desvincular">
+                            <IconButton size="small" aria-label="Desvincular contacto" onClick={() => removeContactoVinculado(c.id)}
+                              sx={{ color: FAINT, '&:hover': { color: '#EF4444' }, flexShrink: 0 }}>
+                              <CloseRoundedIcon sx={{ fontSize: 15 }} />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      ))}
+                    </Box>
+                  )}
+
+                  <Box display="flex" gap={1} alignItems="flex-start">
+                    <Autocomplete
+                      sx={{ flex: 1 }}
+                      size="small"
+                      options={contactoOpciones.filter(o => !contactosVinculados.find(c => c.id === o.id))}
+                      getOptionLabel={o => `${o.apellido ?? ''}, ${o.nombre ?? ''}`}
+                      filterOptions={x => x}
+                      loading={loadingBusqueda}
+                      value={null}
+                      inputValue={busquedaContacto}
+                      onInputChange={(_, val) => setBusquedaContacto(val)}
+                      onChange={(_, val) => { if (val) addContactoVinculado(val) }}
+                      noOptionsText={busquedaContacto.length < 2 ? 'Escribí al menos 2 caracteres' : 'Sin resultados'}
+                      renderOption={(props, o) => (
+                        <Box component="li" {...props} key={o.id}>
+                          <Box>
+                            <Typography sx={{ fontSize: '0.84rem', fontWeight: 600, color: TEXT }}>
+                              {o.apellido}, {o.nombre}
+                            </Typography>
+                            <Typography sx={{ fontSize: '0.74rem', color: FAINT }}>
+                              {[o.dni && `DNI ${o.dni}`, o.telefono].filter(Boolean).join(', ')}
+                            </Typography>
+                          </Box>
+                        </Box>
+                      )}
+                      renderInput={params => (
+                        <TextField {...params} placeholder="Buscar contacto por nombre, apellido o DNI" sx={fieldSx}
+                          slotProps={{ input: { ...params.InputProps, endAdornment: (<>{loadingBusqueda && <CircularProgress size={14} sx={{ color: ACCENT }} />}{params.InputProps.endAdornment}</>) } }}
+                        />
+                      )}
+                    />
+                    <Tooltip title="Crear nuevo contacto y vincularlo">
+                      <IconButton size="small" aria-label="Crear nuevo contacto" onClick={() => setContactoDrawerOpen(true)}
+                        sx={{ mt: 0.25, border: '1px solid #E5E7EB', borderRadius: '8px', bgcolor: 'white', color: TEXT, '&:hover': { borderColor: ACCENT, color: ACCENT, bgcolor: '#ECFDF5' } }}>
+                        <AddIcon sx={{ fontSize: 16 }} />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+                </>
+              )}
+            </Section>
+
+            {/* Documentación respaldatoria (el componente compartido trae su propio encabezado) */}
+            <Box sx={{ mt: 3, borderTop: `1px solid ${LINE}` }}>
+              <DocumentacionRespaldatoriaSection
+                ref={docsRef}
+                clienteId={clienteId}
+                entidadTipo="propiedad"
+                entidadId={mode === 'edit' ? propiedad?.id : null}
               />
             </Box>
 
-            {!isNaN(parseFloat(form.latitud)) && !isNaN(parseFloat(form.longitud)) ? (
-              <Box mb={2} sx={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid #E5E7EB', height: 200 }}>
-                <Box
-                  component="iframe"
-                  title="Mapa"
-                  src={`https://www.google.com/maps?q=${form.latitud},${form.longitud}&output=embed`}
-                  sx={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                />
-              </Box>
-            ) : (
-              <Box mb={2} sx={{ border: '1.5px dashed #E5E7EB', borderRadius: '10px', p: 2.5, display: 'flex', alignItems: 'center', gap: 1.5, bgcolor: '#F9FAFB' }}>
-                <RoomIcon sx={{ fontSize: 22, color: '#D1D5DB', flexShrink: 0 }} />
-                <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF' }}>
-                  Ingresá latitud y longitud para ver la ubicación en el mapa. Podés obtenerlas haciendo clic derecho sobre cualquier punto en Google Maps.
-                </Typography>
-              </Box>
-            )}
-
-            {/* ── 3. Características ── */}
-            <SectionTitle>Características</SectionTitle>
-
-            <Grid container spacing={1.5} mb={2}>
-              <Grid item xs={6}>
-                <Label required>Tipo de propiedad</Label>
-                <FormControl fullWidth size="small">
-                  <Select value={form.tipo_propiedad} displayEmpty onChange={e => set('tipo_propiedad', e.target.value)} sx={selectSx}>
-                    <MenuItem value="" disabled sx={{ fontSize: '0.875rem', color: '#9CA3AF' }}>Seleccionar</MenuItem>
-                    {TIPOS.map(t => <MenuItem key={t} value={t} sx={{ fontSize: '0.875rem' }}>{t}</MenuItem>)}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={6}>
-                <Label required>Tipo de operación</Label>
-                <FormControl fullWidth size="small">
-                  <Select value={form.tipo_operacion} onChange={e => set('tipo_operacion', e.target.value)} sx={selectSx}>
-                    {TIPOS_OPERACION.map(t => <MenuItem key={t} value={t} sx={{ fontSize: '0.875rem' }}>{t}</MenuItem>)}
-                  </Select>
-                </FormControl>
-              </Grid>
-            </Grid>
-
-            <Grid container spacing={1.5} mb={2}>
-              <Grid item xs={4}>
-                <Label>Ambientes</Label>
-                <TextField fullWidth size="small" type="number" value={form.ambientes}
-                  onChange={e => set('ambientes', e.target.value)} inputProps={{ min: 0 }} sx={fieldSx} />
-              </Grid>
-              <Grid item xs={4}>
-                <Label>Dormitorios</Label>
-                <TextField fullWidth size="small" type="number" value={form.dormitorios}
-                  onChange={e => set('dormitorios', e.target.value)} inputProps={{ min: 0 }} sx={fieldSx} />
-              </Grid>
-              <Grid item xs={4}>
-                <Label>Baños</Label>
-                <TextField fullWidth size="small" type="number" value={form.banios}
-                  onChange={e => set('banios', e.target.value)} inputProps={{ min: 0 }} sx={fieldSx} />
-              </Grid>
-            </Grid>
-
-            <Grid container spacing={1.5} mb={2}>
-              <Grid item xs={4}>
-                <Label>Metros cubiertos</Label>
-                <TextField fullWidth size="small" type="number" value={form.metros_cubiertos}
-                  onChange={e => set('metros_cubiertos', e.target.value)} inputProps={{ min: 0 }} sx={fieldSx} />
-              </Grid>
-              <Grid item xs={4}>
-                <Label>Metros totales</Label>
-                <TextField fullWidth size="small" type="number" value={form.metros_totales}
-                  onChange={e => set('metros_totales', e.target.value)} inputProps={{ min: 0 }} sx={fieldSx} />
-              </Grid>
-              <Grid item xs={4}>
-                <Label>Cochera</Label>
-                <FormControl fullWidth size="small">
-                  <Select value={form.cochera ? 'si' : 'no'} onChange={e => set('cochera', e.target.value === 'si')} sx={selectSx}>
-                    <MenuItem value="no" sx={{ fontSize: '0.875rem' }}>No</MenuItem>
-                    <MenuItem value="si" sx={{ fontSize: '0.875rem' }}>Sí</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
-            </Grid>
-
-            {/* ── 3b. Datos catastrales y servicios ── */}
-            <SectionTitle>Datos catastrales y servicios</SectionTitle>
-            <DatosInmuebleFields values={form} onChange={set} />
-
-            {/* ── 4. Precio y estado ── */}
-            <SectionTitle>Precio y estado</SectionTitle>
-
-            <Grid container spacing={1.5} mb={2}>
-              <Grid item xs={6}>
-                <Label required>Precio de publicación</Label>
-                <TextField fullWidth size="small" type="number" value={form.precio_publicacion}
-                  onChange={e => set('precio_publicacion', e.target.value)} inputProps={{ min: 0 }} sx={fieldSx} />
-              </Grid>
-              <Grid item xs={3}>
-                <Label>Moneda</Label>
-                <FormControl fullWidth size="small">
-                  <Select value={form.moneda} onChange={e => set('moneda', e.target.value)} sx={selectSx}>
-                    {MONEDAS.map(m => <MenuItem key={m} value={m} sx={{ fontSize: '0.875rem' }}>{m}</MenuItem>)}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={3}>
-                <Label>Estado</Label>
-                <FormControl fullWidth size="small">
-                  <Select value={form.estado} onChange={e => set('estado', e.target.value)} sx={selectSx}>
-                    {ESTADOS.map(s => <MenuItem key={s} value={s} sx={{ fontSize: '0.875rem' }}>{s}</MenuItem>)}
-                  </Select>
-                </FormControl>
-              </Grid>
-            </Grid>
-
-            {/* ── 5. Descripción ── */}
-            <SectionTitle>Descripción de la publicación</SectionTitle>
-            <Box mb={2}>
-              <Label>Descripción</Label>
-              <TextField fullWidth multiline rows={3} size="small" value={form.descripcion}
-                onChange={e => set('descripcion', e.target.value)}
-                placeholder="Describí las características destacadas de la propiedad..."
-                sx={fieldSx} />
-            </Box>
-
-            {/* ── 6. Observaciones internas ── */}
-            <SectionTitle>Observaciones internas</SectionTitle>
-            <Box mb={2}>
-              <Label>Observaciones</Label>
-              <TextField fullWidth multiline rows={2} size="small" value={form.observaciones_internas}
-                onChange={e => set('observaciones_internas', e.target.value)}
-                placeholder="Notas internas del equipo (no visibles al cliente)..."
-                sx={fieldSx} />
-            </Box>
-
-            {/* ── 7a. Propietarios detectados por IA ── */}
-            {propietariosIA.length > 0 && (
-              <>
-                <SectionTitle>Propietarios detectados</SectionTitle>
-                <Typography sx={{ fontSize: '0.72rem', color: '#6B7280', mb: 1.5 }}>
-                  Marcá las personas que querés cargar como propietario. Al guardar se crean como contacto (o se usa el contacto existente) y se vinculan a la propiedad.
-                </Typography>
-                {propietariosIA.map(p => {
-                  const porDni = p.coincidencias.find(c => c.coincidencia === 'dni')
-                  const porNombre = p.coincidencias.filter(c => c.coincidencia === 'nombre')
-                  return (
-                    <Box key={p.key} sx={{
-                      border: `1px solid ${p.incluir ? '#A7F3D0' : '#E5E7EB'}`, bgcolor: p.incluir ? '#F0FDF4' : '#FFFFFF',
-                      borderRadius: '8px', p: 1.5, mb: 1.5,
-                    }}>
-                      <Box display="flex" alignItems="center" gap={1} mb={p.incluir ? 1 : 0}>
-                        <Checkbox size="small" checked={p.incluir} onChange={e => setPersona(p.key, 'incluir', e.target.checked)}
-                          sx={{ p: 0.25, color: '#D1D5DB', '&.Mui-checked': { color: ACCENT } }} />
-                        <Box flex={1} minWidth={0}>
-                          <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, color: '#111827' }}>
-                            {[p.apellido, p.nombre].filter(Boolean).join(', ') || 'Sin nombre'}
-                          </Typography>
-                          {p.documento && (
-                            <Typography sx={{ fontSize: '0.66rem', color: '#9CA3AF', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              Fuente: {p.documento}
-                            </Typography>
-                          )}
-                        </Box>
-                        <Box sx={{ px: 0.75, py: 0.2, borderRadius: '5px', flexShrink: 0,
-                          bgcolor: p.rol === 'titular' ? '#ECFDF5' : '#F3F4F6',
-                          border: `1px solid ${p.rol === 'titular' ? '#A7F3D0' : '#E5E7EB'}` }}>
-                          <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, color: p.rol === 'titular' ? ACCENT : '#6B7280' }}>
-                            {ROL_PERSONA_LABEL[p.rol]}
-                          </Typography>
-                        </Box>
-                      </Box>
-
-                      {p.incluir && (
-                        <>
-                          <Grid container spacing={1}>
-                            <Grid item xs={6}>
-                              <Label required>Nombre</Label>
-                              <TextField fullWidth size="small" value={p.nombre} sx={fieldSx}
-                                onChange={e => setPersona(p.key, 'nombre', e.target.value)}
-                                onBlur={() => refrescarCoincidencias(p.key)} />
-                            </Grid>
-                            <Grid item xs={6}>
-                              <Label required>Apellido</Label>
-                              <TextField fullWidth size="small" value={p.apellido} sx={fieldSx}
-                                onChange={e => setPersona(p.key, 'apellido', e.target.value)}
-                                onBlur={() => refrescarCoincidencias(p.key)} />
-                            </Grid>
-                            <Grid item xs={4}>
-                              <Label>DNI</Label>
-                              <TextField fullWidth size="small" value={p.dni} sx={fieldSx}
-                                onChange={e => setPersona(p.key, 'dni', e.target.value.replace(/\D/g, ''))}
-                                onBlur={() => refrescarCoincidencias(p.key)} />
-                            </Grid>
-                            <Grid item xs={4}>
-                              <Label>Teléfono</Label>
-                              <TextField fullWidth size="small" value={p.telefono} sx={fieldSx}
-                                onChange={e => setPersona(p.key, 'telefono', e.target.value)} />
-                            </Grid>
-                            <Grid item xs={4}>
-                              <Label>Email</Label>
-                              <TextField fullWidth size="small" value={p.email} sx={fieldSx}
-                                onChange={e => setPersona(p.key, 'email', e.target.value)} />
-                            </Grid>
-                          </Grid>
-
-                          {porDni ? (
-                            <Alert severity="info" sx={{ mt: 1, borderRadius: '8px', fontSize: '0.74rem', py: 0 }}>
-                              Ya existe en contactos con el mismo DNI: <strong>{porDni.apellido}, {porDni.nombre}</strong>. Se vinculará ese contacto.
-                              Si el DNI está mal leído, corregilo.
-                            </Alert>
-                          ) : porNombre.length > 0 && (
-                            <Box mt={1}>
-                              <Label>Ya existe un contacto con el mismo nombre</Label>
-                              <FormControl fullWidth size="small">
-                                <Select value={p.contactoId ?? 'nuevo'} sx={selectSx}
-                                  onChange={e => setPersona(p.key, 'contactoId', e.target.value === 'nuevo' ? null : e.target.value)}>
-                                  <MenuItem value="nuevo" sx={{ fontSize: '0.82rem' }}>Crear un contacto nuevo</MenuItem>
-                                  {porNombre.map(c => (
-                                    <MenuItem key={c.id} value={c.id} sx={{ fontSize: '0.82rem' }}>
-                                      Usar existente: {c.apellido}, {c.nombre}{c.dni ? ` · DNI ${c.dni}` : ''}
-                                    </MenuItem>
-                                  ))}
-                                </Select>
-                              </FormControl>
-                            </Box>
-                          )}
-                        </>
-                      )}
-                    </Box>
-                  )
-                })}
-              </>
-            )}
-
-            {/* ── 7. Contactos vinculados ── */}
-            <SectionTitle>Contactos vinculados</SectionTitle>
-
-            {loadingContactos ? (
-              <Box display="flex" alignItems="center" gap={1} mb={2}>
-                <CircularProgress size={14} sx={{ color: ACCENT }} />
-                <Typography sx={{ fontSize: '0.75rem', color: '#9CA3AF' }}>Cargando contactos...</Typography>
-              </Box>
-            ) : (
-              <>
-                {contactosVinculados.length > 0 && (
-                  <Box mb={1.5} sx={{ border: '1px solid #E5E7EB', borderRadius: '8px', overflow: 'hidden' }}>
-                    {contactosVinculados.map((c, i) => (
-                      <Box key={c.id} sx={{
-                        display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 1,
-                        borderBottom: i < contactosVinculados.length - 1 ? '1px solid #F3F4F6' : 'none',
-                      }}>
-                        <Box flex={1} minWidth={0}>
-                          <Typography sx={{ fontSize: '0.8rem', fontWeight: 600, color: '#111827', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {c.apellido}, {c.nombre}
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.68rem', color: '#9CA3AF' }}>
-                            {[c.dni && `DNI: ${c.dni}`, c.telefono].filter(Boolean).join(' · ')}
-                          </Typography>
-                        </Box>
-                        {(c.tipos?.length > 0 || c.tipo) && (
-                          <Box display="flex" gap={0.5} flexShrink={0}>
-                            {(c.tipos?.length ? c.tipos : [c.tipo]).map(t => {
-                              const m = tipoContactoMeta(t)
-                              return (
-                                <Box key={t} sx={{ px: 0.75, py: 0.2, borderRadius: '5px', bgcolor: m.bg, border: `1px solid ${m.border}` }}>
-                                  <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, color: m.color }}>{t}</Typography>
-                                </Box>
-                              )
-                            })}
-                          </Box>
-                        )}
-                        <IconButton size="small" onClick={() => removeContactoVinculado(c.id)}
-                          sx={{ color: '#9CA3AF', '&:hover': { color: '#EF4444' }, flexShrink: 0 }}>
-                          <CloseRoundedIcon sx={{ fontSize: 14 }} />
-                        </IconButton>
-                      </Box>
-                    ))}
-                  </Box>
-                )}
-
-                <Box display="flex" gap={1} alignItems="flex-start" mb={2}>
-                  <Autocomplete
-                    sx={{ flex: 1 }}
-                    size="small"
-                    options={contactoOpciones.filter(o => !contactosVinculados.find(c => c.id === o.id))}
-                    getOptionLabel={o => `${o.apellido ?? ''}, ${o.nombre ?? ''}`}
-                    filterOptions={x => x}
-                    loading={loadingBusqueda}
-                    value={null}
-                    inputValue={busquedaContacto}
-                    onInputChange={(_, val) => setBusquedaContacto(val)}
-                    onChange={(_, val) => { if (val) addContactoVinculado(val) }}
-                    noOptionsText={busquedaContacto.length < 2 ? 'Escribí al menos 2 caracteres' : 'Sin resultados'}
-                    renderOption={(props, o) => (
-                      <Box component="li" {...props} key={o.id}>
-                        <Box>
-                          <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: '#111827' }}>
-                            {o.apellido}, {o.nombre}
-                          </Typography>
-                          <Typography sx={{ fontSize: '0.7rem', color: '#6B7280' }}>
-                            {[o.dni && `DNI: ${o.dni}`, o.telefono].filter(Boolean).join(' · ')}
-                          </Typography>
-                        </Box>
-                      </Box>
-                    )}
-                    renderInput={params => (
-                      <TextField {...params} placeholder="Buscar por nombre, apellido o DNI..." sx={fieldSx}
-                        slotProps={{ input: { ...params.InputProps, endAdornment: (<>{loadingBusqueda && <CircularProgress size={14} sx={{ color: ACCENT }} />}{params.InputProps.endAdornment}</>) } }}
-                      />
-                    )}
-                  />
-                  <Tooltip title="Crear nuevo contacto y vincularlo">
-                    <IconButton size="small" onClick={() => setContactoDrawerOpen(true)}
-                      sx={{ mt: 0.25, border: '1px solid #E5E7EB', borderRadius: '8px', color: '#374151', '&:hover': { borderColor: ACCENT, color: ACCENT, bgcolor: '#ECFDF5' } }}>
-                      <AddIcon sx={{ fontSize: 16 }} />
-                    </IconButton>
-                  </Tooltip>
-                </Box>
-              </>
-            )}
-
-            {/* ── 8. Fotos ── */}
-            <SectionTitle>Fotos</SectionTitle>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              style={{ display: 'none' }}
-              onChange={handleFilesSelected}
-            />
-
-            {images.length > 0 && (
-              <Box display="flex" flexWrap="wrap" gap={1.5} mb={1.5}>
-                {images.map((img, index) => (
-                  <Box
-                    key={index}
-                    draggable
-                    onDragStart={() => handleDragStart(index)}
-                    onDragOver={e => handleDragOver(e, index)}
-                    onDrop={() => handleDrop(index)}
-                    onDragEnd={() => setDragOver(null)}
-                    sx={{
-                      position: 'relative', width: 96, height: 72,
-                      borderRadius: '8px', overflow: 'hidden', flexShrink: 0,
-                      border: dragOver === index
-                        ? `2px solid ${ACCENT}`
-                        : img.type === 'new'
-                          ? '1px dashed #10B981'
-                          : '1px solid #E5E7EB',
-                      cursor: 'grab',
-                      opacity: dragIndexRef.current === index ? 0.5 : 1,
-                      transition: 'border 0.1s, opacity 0.1s',
-                    }}
-                  >
-                    <Box
-                      component="img"
-                      src={img.type === 'existing' ? img.publicUrl : img.preview}
-                      alt=""
-                      sx={{ width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' }}
-                    />
-                    {/* Principal badge */}
-                    {index === 0 && (
-                      <Box sx={{
-                        position: 'absolute', bottom: 0, left: 0, right: 0,
-                        bgcolor: 'rgba(6,95,70,0.85)', px: 0.75, py: 0.25,
-                        display: 'flex', justifyContent: 'center',
-                      }}>
-                        <Typography sx={{ fontSize: '0.6rem', fontWeight: 700, color: 'white', letterSpacing: '0.05em' }}>
-                          PRINCIPAL
-                        </Typography>
-                      </Box>
-                    )}
-                    <IconButton
-                      size="small"
-                      onClick={() => removeImage(index)}
-                      sx={{
-                        position: 'absolute', top: 2, right: 2,
-                        bgcolor: 'rgba(0,0,0,0.55)', color: '#fff', p: 0.25,
-                        '&:hover': { bgcolor: 'rgba(239,68,68,0.85)' },
-                      }}
-                    >
-                      <CloseIcon sx={{ fontSize: 12 }} />
-                    </IconButton>
-                  </Box>
-                ))}
-              </Box>
-            )}
-
-            {images.length === 0 && (
-              <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF', mb: 1.5 }}>
-                La primera foto cargada será la imagen principal de la publicación. Podés reordenarlas arrastrando.
-              </Typography>
-            )}
-
-            <Button
-              variant="outlined"
-              startIcon={<AddPhotoAlternateIcon sx={{ fontSize: 16 }} />}
-              onClick={() => fileInputRef.current?.click()}
-              sx={{
-                mb: 3, borderColor: '#E5E7EB', color: '#6B7280', borderRadius: '8px',
-                textTransform: 'none', fontSize: '0.8rem', fontWeight: 500,
-                '&:hover': { borderColor: ACCENT, color: ACCENT, bgcolor: '#F0FDF4' },
-              }}
-            >
-              Agregar fotos
-            </Button>
-
-            {/* ── 9. Documentación respaldatoria ── */}
-            <DocumentacionRespaldatoriaSection
-              ref={docsRef}
-              clienteId={clienteId}
-              entidadTipo="propiedad"
-              entidadId={mode === 'edit' ? propiedad?.id : null}
-            />
-
-            {/* Datos de venta */}
+            {/* 7. Comprador (solo si está vendida) */}
             {isVendida && (
-              <Box sx={{ bgcolor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '10px', p: 2, mb: 2 }}>
-                <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#92400E', mb: 2 }}>
-                  Datos de la venta
-                </Typography>
-                <Grid container spacing={1.5} mb={1.5}>
-                  <Grid item xs={8}>
-                    <Label>Nombre del comprador</Label>
+              <Section title="Comprador">
+                <FormGrid>
+                  <Cell full>
+                    <Label>Nombre</Label>
                     <TextField fullWidth size="small" value={form.comprador_nombre}
                       onChange={e => set('comprador_nombre', e.target.value)} sx={fieldSx} />
-                  </Grid>
-                  <Grid item xs={4}>
-                    <Label>DNI comprador</Label>
+                  </Cell>
+                  <Cell>
+                    <Label>DNI</Label>
                     <TextField fullWidth size="small" value={form.comprador_dni}
                       onChange={e => set('comprador_dni', e.target.value)} sx={fieldSx} />
-                  </Grid>
-                </Grid>
-                <Grid container spacing={1.5} mb={1.5}>
-                  <Grid item xs={6}>
-                    <Label>Teléfono comprador</Label>
+                  </Cell>
+                  <Cell>
+                    <Label>Teléfono</Label>
                     <TextField fullWidth size="small" value={form.comprador_telefono}
                       onChange={e => set('comprador_telefono', e.target.value)} sx={fieldSx} />
-                  </Grid>
-                  <Grid item xs={6}>
+                  </Cell>
+                  <Cell>
                     <Label required>Fecha de venta</Label>
                     <TextField fullWidth size="small" type="date" value={form.fecha_venta}
-                      onChange={e => set('fecha_venta', e.target.value)} sx={fieldSx}
-                      slotProps={{ input: { sx: { fontSize: '0.875rem' } } }} />
-                  </Grid>
-                </Grid>
-                <Box>
-                  <Label required>Precio final de venta</Label>
-                  <TextField fullWidth size="small" type="number" value={form.precio_final_venta}
-                    onChange={e => set('precio_final_venta', e.target.value)} inputProps={{ min: 0 }} sx={fieldSx} />
-                </Box>
-              </Box>
+                      onChange={e => set('fecha_venta', e.target.value)} sx={fieldSx} />
+                  </Cell>
+                  <Cell>
+                    <Label required>Precio final</Label>
+                    <TextField fullWidth size="small" type="number" value={form.precio_final_venta}
+                      onChange={e => set('precio_final_venta', e.target.value)} inputProps={{ min: 0 }} sx={fieldSx}
+                      slotProps={{ input: { startAdornment: <InputAdornment position="start"><Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: ACCENT }}>{form.moneda}</Typography></InputAdornment> } }} />
+                  </Cell>
+                </FormGrid>
+              </Section>
+            )}
+
+            {/* 9. Observaciones internas */}
+            <Section title="Observaciones internas">
+              <TextField fullWidth multiline minRows={3} size="small" value={form.observaciones_internas}
+                onChange={e => set('observaciones_internas', e.target.value)}
+                placeholder="Notas internas del equipo, no se muestran en la publicación"
+                inputProps={{ 'aria-label': 'Observaciones internas' }}
+                sx={fieldSx} />
+            </Section>
+
+            {/* 10. Registro (solo al editar) */}
+            {mode === 'edit' && propiedad && (
+              <Section title="Registro">
+                <FormGrid>
+                  <ReadOnlyField label="Fecha de alta"        value={fmtDate(propiedad.created_at)} />
+                  <ReadOnlyField label="Última actualización" value={fmtDate(propiedad.updated_at)} />
+                </FormGrid>
+              </Section>
             )}
           </form>
         </Box>
 
         {/* Footer */}
-        <Box sx={{ borderTop: '1px solid #E5E7EB', flexShrink: 0 }}>
+        <Box sx={{ borderTop: '1px solid #E5E7EB', flexShrink: 0, bgcolor: 'white' }}>
           {uploadProgress && (
             <Box sx={{ px: 3, pt: 1.5 }}>
               <Box display="flex" justifyContent="space-between" mb={0.5}>
-                <Typography sx={{ fontSize: '0.7rem', color: '#6B7280' }}>
+                <Typography sx={{ fontSize: '0.74rem', color: FAINT }}>
                   Subiendo foto {uploadProgress.current} de {uploadProgress.total}
                 </Typography>
-                <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF' }}>
+                <Typography sx={{ fontSize: '0.74rem', color: FAINT }}>
                   {Math.round((uploadProgress.current / uploadProgress.total) * 100)}%
                 </Typography>
               </Box>
@@ -1257,7 +1356,7 @@ export default function PropiedadFormDrawer({ open, onClose, mode, propiedad, on
             <Button
               variant="outlined"
               onClick={onClose}
-              sx={{ borderRadius: '8px', textTransform: 'none', fontWeight: 500, fontSize: '0.82rem', borderColor: '#E5E7EB', color: '#6B7280', '&:hover': { borderColor: '#D1D5DB', bgcolor: '#F9FAFB' } }}
+              sx={{ borderRadius: '8px', textTransform: 'none', fontWeight: 500, fontSize: '0.82rem', borderColor: '#E5E7EB', color: FAINT, ml: 'auto', '&:hover': { borderColor: '#D1D5DB', bgcolor: '#F9FAFB' } }}
             >
               Cancelar
             </Button>

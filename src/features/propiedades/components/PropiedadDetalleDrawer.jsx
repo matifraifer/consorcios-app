@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  Box, Typography, Drawer, IconButton, Button, CircularProgress, Tooltip, Snackbar, Chip, useMediaQuery,
+  Box, Typography, Drawer, IconButton, CircularProgress, Tooltip, Snackbar, useMediaQuery,
 } from '@mui/material'
 import { useTheme } from '@mui/material/styles'
 import CloseIcon              from '@mui/icons-material/Close'
@@ -11,20 +11,29 @@ import ChevronLeftIcon        from '@mui/icons-material/ChevronLeft'
 import ChevronRightIcon       from '@mui/icons-material/ChevronRight'
 import ImageNotSupportedIcon  from '@mui/icons-material/ImageNotSupported'
 import LinkIcon               from '@mui/icons-material/Link'
+import InstagramIcon          from '@mui/icons-material/Instagram'
 import PersonIcon             from '@mui/icons-material/Person'
 import RoomIcon               from '@mui/icons-material/Room'
-import VisibilityIcon         from '@mui/icons-material/Visibility'
-import ChatBubbleOutlineIcon  from '@mui/icons-material/ChatBubbleOutline'
-import DownloadIcon           from '@mui/icons-material/Download'
+import SquareFootIcon         from '@mui/icons-material/SquareFoot'
+import CropFreeIcon           from '@mui/icons-material/CropFree'
+import MeetingRoomIcon        from '@mui/icons-material/MeetingRoomOutlined'
+import BedIcon                from '@mui/icons-material/BedOutlined'
+import BathtubIcon            from '@mui/icons-material/BathtubOutlined'
+import DirectionsCarIcon      from '@mui/icons-material/DirectionsCarOutlined'
 import { getPropiedadContactos } from '../../crm/services/crm'
-import { getClienteConfig, getMetricasPropiedad, getPropiedadImagenes, getPublicImageUrl } from '../services/propiedades'
-import DocumentacionRespaldatoriaSection from '../../../shared/components/DocumentacionRespaldatoriaSection'
-import { generarReportePropiedad } from '../services/reportePropiedad.js'
+import { getPropiedadImagenes, getPublicImageUrl } from '../services/propiedades'
 import { tipoContactoMeta } from '../../crm/constants/contactos'
 import CompraSanJuanPanel from '../../integraciones/components/CompraSanJuanPanel'
+import ImagenRedesDialog from './ImagenRedesDialog'
 
 const ACCENT       = '#065F46'
 const ACCENT_LIGHT = '#ECFDF5'
+const INK          = '#0F172A'
+const MUTED        = '#6B7280'
+const FAINT        = '#64748B'
+const TEXT         = '#1F2937'
+const LINE         = '#E3E8E5'
+const EMPTY        = '—'
 
 const ESTADO_STYLES = {
   Disponible: { bg: '#ECFDF5', color: '#065F46', border: '#A7F3D0' },
@@ -34,70 +43,79 @@ const ESTADO_STYLES = {
   Baja:       { bg: '#F1F5F9', color: '#94A3B8', border: '#E2E8F0' },
 }
 
-function EstadoBadge({ estado }) {
-  const s = ESTADO_STYLES[estado] ?? ESTADO_STYLES.Disponible
-  return (
-    <Box sx={{
-      display: 'inline-flex', alignItems: 'center', gap: 0.6,
-      bgcolor: s.bg, border: `1px solid ${s.border}`, borderRadius: '20px',
-      px: 1.5, py: 0.5,
-    }}>
-      <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: s.color }} />
-      <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: s.color, letterSpacing: '0.04em' }}>
-        {estado}
-      </Typography>
-    </Box>
-  )
-}
 
-function MetricaCard({ icon, label, value, loading }) {
+// Sección con título en minúscula y línea divisoria superior (salvo la primera)
+function Section({ title, first = false, children }) {
   return (
-    <Box sx={{
-      flex: 1, display: 'flex', alignItems: 'center', gap: 1.25,
-      bgcolor: '#F9FAFB', border: '1px solid #E5E7EB', borderRadius: '10px',
-      px: 1.75, py: 1.25,
-    }}>
-      <Box sx={{ width: 30, height: 30, borderRadius: '8px', bgcolor: ACCENT_LIGHT, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-        {icon}
-      </Box>
-      <Box minWidth={0}>
-        {loading ? (
-          <CircularProgress size={14} sx={{ color: ACCENT }} />
-        ) : (
-          <Typography sx={{ fontSize: '1.15rem', fontWeight: 800, color: '#0F172A', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
-            {value}
-          </Typography>
-        )}
-        <Typography sx={{ fontSize: '0.68rem', color: '#9CA3AF', mt: 0.25 }}>{label}</Typography>
-      </Box>
-    </Box>
-  )
-}
-
-function Row({ label, value, mono = false }) {
-  if (value === null || value === undefined || value === '') return null
-  return (
-    <Box display="flex" justifyContent="space-between" alignItems="baseline" py={1}
-      sx={{ borderBottom: '1px solid #F9FAFB' }}>
-      <Typography sx={{ fontSize: '0.75rem', color: '#9CA3AF', minWidth: 160 }}>{label}</Typography>
-      <Typography sx={{
-        fontSize: '0.82rem', fontWeight: 500, color: '#111827', textAlign: 'right',
-        fontVariantNumeric: mono ? 'tabular-nums' : 'normal',
-      }}>
-        {value}
-      </Typography>
-    </Box>
-  )
-}
-
-function SectionTitle({ children }) {
-  return (
-    <Typography sx={{
-      fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.08em',
-      textTransform: 'uppercase', color: ACCENT, mb: 1.5, mt: 3,
-    }}>
+    <Box component="section" sx={{ pt: first ? 2.5 : 3, mt: first ? 0 : 3, borderTop: first ? 'none' : `1px solid ${LINE}` }}>
+      {title && (
+        <Typography component="h3" sx={{ fontSize: '0.9rem', fontWeight: 700, color: INK, mb: 1.75 }}>
+          {title}
+        </Typography>
+      )}
       {children}
-    </Typography>
+    </Box>
+  )
+}
+
+// Grilla de 2 columnas; `full` ocupa el ancho completo
+function FieldGrid({ children }) {
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2.5, rowGap: 1.75 }}>
+      {children}
+    </Box>
+  )
+}
+
+function Field({ label, value, full = false, mono = false, children }) {
+  const vacio = value === null || value === undefined || value === ''
+  return (
+    <Box sx={{ gridColumn: full ? '1 / -1' : 'auto', minWidth: 0 }}>
+      <Typography sx={{ fontSize: '0.78rem', color: FAINT, mb: 0.25 }}>{label}</Typography>
+      {children && !vacio ? children : <Typography sx={{
+        fontSize: '0.85rem', fontWeight: vacio ? 400 : 500, color: vacio ? FAINT : TEXT,
+        fontVariantNumeric: mono ? 'tabular-nums' : 'normal', overflowWrap: 'anywhere',
+      }}>
+        {vacio ? EMPTY : value}
+      </Typography>}
+    </Box>
+  )
+}
+
+// Dato con ícono; el tooltip del ícono dice qué representa
+function IconStat({ icon: Icon, label, value }) {
+  const vacio = value === null || value === undefined || value === ''
+  return (
+    <Box display="flex" alignItems="center" gap={1.25} minWidth={0}>
+      <Tooltip title={label} arrow placement="top">
+        <Box
+          tabIndex={0}
+          aria-label={label}
+          sx={{
+            width: 34, height: 34, borderRadius: '9px', bgcolor: ACCENT_LIGHT, flexShrink: 0,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'help',
+            outline: 'none', '&:focus-visible': { boxShadow: `0 0 0 2px ${ACCENT}` },
+          }}
+        >
+          <Icon sx={{ fontSize: 18, color: ACCENT }} />
+        </Box>
+      </Tooltip>
+      <Typography sx={{
+        fontSize: '0.9rem', fontWeight: vacio ? 400 : 500, color: vacio ? FAINT : TEXT,
+        fontVariantNumeric: 'tabular-nums',
+      }}>
+        {vacio ? EMPTY : value}
+      </Typography>
+    </Box>
+  )
+}
+
+function EmptyNote({ icon: Icon, children }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      {Icon && <Icon sx={{ fontSize: 16, color: '#D1D5DB' }} />}
+      <Typography sx={{ fontSize: '0.78rem', color: FAINT }}>{children}</Typography>
+    </Box>
   )
 }
 
@@ -112,6 +130,11 @@ function fmtDate(d) {
   const s = d.includes('T') ? d.split('T')[0] : d
   const [y, m, day] = s.split('-')
   return `${day}/${m}/${y}`
+}
+
+function fmtNum(n, unidad) {
+  if (n === null || n === undefined || n === '') return null
+  return unidad ? `${n} ${unidad}` : String(n)
 }
 
 // ── Lightbox ───────────────────────────────────────────────────────────────
@@ -235,8 +258,8 @@ function ImageGallery({ propiedadId }) {
   if (loading) {
     return (
       <Box display="flex" alignItems="center" gap={1} mb={2}>
-        <CircularProgress size={14} sx={{ color: '#9CA3AF' }} />
-        <Typography sx={{ fontSize: '0.75rem', color: '#9CA3AF' }}>Cargando fotos...</Typography>
+        <CircularProgress size={14} sx={{ color: FAINT }} />
+        <Typography sx={{ fontSize: '0.75rem', color: FAINT }}>Cargando fotos...</Typography>
       </Box>
     )
   }
@@ -245,10 +268,10 @@ function ImageGallery({ propiedadId }) {
     return (
       <Box mb={2} sx={{
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        height: 90, bgcolor: '#F9FAFB', border: '1px dashed #E5E7EB', borderRadius: '10px', gap: 0.75,
+        height: 90, bgcolor: 'white', border: '1px dashed #E5E7EB', borderRadius: '10px', gap: 0.75,
       }}>
         <ImageNotSupportedIcon sx={{ fontSize: 22, color: '#D1D5DB' }} />
-        <Typography sx={{ fontSize: '0.75rem', color: '#9CA3AF' }}>Sin fotos cargadas</Typography>
+        <Typography sx={{ fontSize: '0.75rem', color: FAINT }}>Sin fotos cargadas</Typography>
       </Box>
     )
   }
@@ -298,7 +321,7 @@ function ImageGallery({ propiedadId }) {
             </Box>
           ))}
           <Box sx={{ display: 'flex', alignItems: 'center', pl: 0.5, flexShrink: 0 }}>
-            <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF', whiteSpace: 'nowrap' }}>
+            <Typography sx={{ fontSize: '0.7rem', color: FAINT, whiteSpace: 'nowrap' }}>
               {images.length} foto{images.length !== 1 ? 's' : ''}
             </Typography>
           </Box>
@@ -318,16 +341,40 @@ function ImageGallery({ propiedadId }) {
   )
 }
 
+// Botón redondo de ícono con tooltip (pie del drawer)
+function AccionRedonda({ label, onClick, primaria = false, peligro = false, children }) {
+  const color = peligro ? '#DC2626' : primaria ? 'white' : ACCENT
+  return (
+    <Tooltip title={label} arrow>
+      <IconButton
+        aria-label={label}
+        onClick={onClick}
+        sx={{
+          width: 38, height: 38, borderRadius: '50%', color,
+          bgcolor: primaria ? ACCENT : 'white',
+          border: `1px solid ${primaria ? ACCENT : '#E5E7EB'}`,
+          '&:hover': peligro
+            ? { bgcolor: '#FEF2F2', borderColor: '#FECACA' }
+            : primaria
+              ? { bgcolor: '#047857', borderColor: '#047857' }
+              : { bgcolor: ACCENT_LIGHT, borderColor: '#A7F3D0' },
+          '&:focus-visible': { boxShadow: `0 0 0 2px ${peligro ? '#DC2626' : ACCENT}` },
+        }}
+      >
+        {children}
+      </IconButton>
+    </Tooltip>
+  )
+}
+
 // ── Componente principal ───────────────────────────────────────────────────
 export default function PropiedadDetalleDrawer({ open, onClose, propiedad, onEdit, onBaja, onReactivar, userRole, clienteId, onCesjActualizada }) {
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
   const [copied, setCopied]           = useState(false)
+  const [redesOpen, setRedesOpen]     = useState(false)
   const [contactos, setContactos]     = useState([])
   const [loadingContactos, setLoadingContactos] = useState(false)
-  const [metricas, setMetricas]       = useState({ visitasWeb: 0, consultas: 0, visitasFisicas: 0 })
-  const [loadingMetricas, setLoadingMetricas] = useState(false)
-  const [downloadingReporte, setDownloadingReporte] = useState(false)
 
   useEffect(() => {
     if (!open || !propiedad?.id) { setContactos([]); return }
@@ -338,381 +385,239 @@ export default function PropiedadDetalleDrawer({ open, onClose, propiedad, onEdi
       .finally(() => setLoadingContactos(false))
   }, [open, propiedad?.id])
 
-  useEffect(() => {
-    if (!open || !propiedad?.id) { setMetricas({ visitasWeb: 0, consultas: 0, visitasFisicas: 0 }); return }
-    setLoadingMetricas(true)
-    getMetricasPropiedad(propiedad.id)
-      .then(setMetricas)
-      .catch(() => setMetricas({ visitasWeb: 0, consultas: 0, visitasFisicas: 0 }))
-      .finally(() => setLoadingMetricas(false))
-  }, [open, propiedad?.id])
-
-  async function handleDescargarReporte() {
-    setDownloadingReporte(true)
-    try {
-      const [imgs, clienteConfig] = await Promise.all([
-        getPropiedadImagenes(propiedad.id),
-        getClienteConfig(clienteId),
-      ])
-      const fotoUrl = imgs[0] ? getPublicImageUrl(imgs[0].storage_path) : null
-      await generarReportePropiedad({
-        propiedad,
-        clienteConfig,
-        fotoUrl,
-        visitasWeb: metricas.visitasWeb,
-        visitasFisicas: metricas.visitasFisicas,
-        contactosCount: contactos.length,
-      })
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setDownloadingReporte(false)
-    }
-  }
-
   if (!propiedad) return null
   const isAdmin = userRole?.toLowerCase() === 'admin'
   const isBaja  = propiedad.estado === 'Baja'
+  const p = propiedad
 
-  const hasMap = propiedad.latitud != null && propiedad.longitud != null
+  const hasMap = p.latitud != null && p.longitud != null
 
   function copyPublicLink() {
-    const url = `${window.location.origin}/p/${propiedad.id}`
+    const url = `${window.location.origin}/p/${p.id}`
     navigator.clipboard.writeText(url).then(() => setCopied(true))
   }
 
-  const caracteristicas = [
-    propiedad.ambientes   && `${propiedad.ambientes} amb.`,
-    propiedad.dormitorios && `${propiedad.dormitorios} dorm.`,
-    propiedad.banios      && `${propiedad.banios} baño${propiedad.banios !== 1 ? 's' : ''}`,
-    propiedad.cochera     && 'Cochera',
-  ].filter(Boolean).join('  ·  ')
-
-  const ubicacion = [propiedad.direccion, propiedad.localidad, propiedad.provincia]
-    .filter(Boolean).join(', ')
+  const precioNum = p.precio_publicacion
+    ? Number(p.precio_publicacion).toLocaleString('es-AR', { maximumFractionDigits: 0 })
+    : null
 
   return (
     <Drawer
       anchor="right"
       open={open}
       onClose={onClose}
-      slotProps={{ paper: { sx: { width: { xs: '100vw', sm: 520 }, bgcolor: 'white', display: 'flex', flexDirection: 'column' } } }}
+      slotProps={{ paper: { sx: { width: { xs: '100vw', sm: 520 }, bgcolor: '#F7F9F8', display: 'flex', flexDirection: 'column' } } }}
     >
       {/* Header */}
-      <Box sx={{ px: 3, py: 2.5, borderBottom: '1px solid #E5E7EB', flexShrink: 0 }}>
-        <Box display="flex" justifyContent="space-between" alignItems="flex-start">
-          <Box flex={1} pr={2}>
-            <Box display="flex" alignItems="center" gap={1} mb={0.75} flexWrap="wrap">
-              <EstadoBadge estado={propiedad.estado} />
-              {propiedad.tipo_propiedad && (
-                <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF' }}>
-                  {propiedad.tipo_propiedad}
-                </Typography>
-              )}
-              {propiedad.tipo_operacion && (
-                <Chip
-                  label={propiedad.tipo_operacion}
-                  size="small"
-                  sx={{ height: 20, fontSize: '0.68rem', fontWeight: 600, bgcolor: '#F3F4F6', color: '#374151', border: 'none' }}
-                />
-              )}
-            </Box>
-            <Typography sx={{ fontSize: '1.05rem', fontWeight: 800, color: '#0F172A', lineHeight: 1.3, letterSpacing: '-0.01em' }}>
-              {propiedad.titulo || 'Sin título'}
-            </Typography>
-            {ubicacion && (
-              <Typography sx={{ fontSize: '0.78rem', color: '#6B7280', mt: 0.5 }}>
-                {ubicacion}
-              </Typography>
-            )}
-            {caracteristicas && (
-              <Typography sx={{ fontSize: '0.78rem', color: '#6B7280', mt: 0.5 }}>
-                {caracteristicas}
-              </Typography>
-            )}
-          </Box>
-          <IconButton
-            size="small"
-            onClick={onClose}
-            sx={{ bgcolor: '#FEE2E2', color: '#DC2626', '&:hover': { bgcolor: '#FECACA' } }}
-          >
-            <CloseIcon fontSize="small" />
-          </IconButton>
-        </Box>
-
-        {/* Precio destacado */}
-        {propiedad.precio_publicacion && (
-          <Box sx={{ bgcolor: ACCENT_LIGHT, border: '1px solid #A7F3D0', borderRadius: '10px', px: 2.5, py: 1.5, mt: 2, display: 'inline-block' }}>
-            <Typography sx={{ fontSize: '0.6rem', fontWeight: 700, color: ACCENT, letterSpacing: '0.1em', textTransform: 'uppercase' }}>
-              Precio de publicación
-            </Typography>
-            <Typography sx={{ fontSize: '1.4rem', fontWeight: 800, color: '#0F172A', lineHeight: 1, mt: 0.25, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
-              {fmt(propiedad.precio_publicacion, propiedad.moneda)}
-            </Typography>
-          </Box>
-        )}
-
-        {/* Métricas del sitio web */}
-        <Box display="flex" gap={1.25} mt={2}>
-          <MetricaCard
-            icon={<VisibilityIcon sx={{ fontSize: 15, color: ACCENT }} />}
-            label="Visitas a la web"
-            value={metricas.visitasWeb}
-            loading={loadingMetricas}
-          />
-          <MetricaCard
-            icon={<ChatBubbleOutlineIcon sx={{ fontSize: 15, color: ACCENT }} />}
-            label="Consultas recibidas"
-            value={metricas.consultas}
-            loading={loadingMetricas}
-          />
-        </Box>
-
-        {/* Descargar reporte */}
-        <Button
-          fullWidth
-          variant="outlined"
-          onClick={handleDescargarReporte}
-          disabled={downloadingReporte}
-          startIcon={downloadingReporte ? <CircularProgress size={14} sx={{ color: ACCENT }} /> : <DownloadIcon sx={{ fontSize: 16 }} />}
-          sx={{
-            mt: 1.25, borderRadius: '8px', textTransform: 'none', fontWeight: 600, fontSize: '0.8rem',
-            borderColor: '#E5E7EB', color: ACCENT,
-            '&:hover': { borderColor: ACCENT, bgcolor: ACCENT_LIGHT },
-            '&.Mui-disabled': { borderColor: '#E5E7EB', color: '#9CA3AF' },
-          }}
+      <Box sx={{
+        px: 3, py: 1.5, borderBottom: '1px solid #E5E7EB', flexShrink: 0, bgcolor: 'white',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2,
+      }}>
+        <Typography sx={{ fontSize: '0.95rem', fontWeight: 700, color: INK }}>
+          Detalle de propiedad
+        </Typography>
+        <IconButton
+          size="small"
+          onClick={onClose}
+          aria-label="Cerrar"
+          sx={{ bgcolor: '#FEE2E2', color: '#DC2626', '&:hover': { bgcolor: '#FECACA' } }}
         >
-          {downloadingReporte ? 'Generando reporte...' : 'Descargar reporte'}
-        </Button>
-
-        {/* Publicación en Compra en San Juan (solo si la integración está conectada) */}
-        <CompraSanJuanPanel propiedad={propiedad} onActualizada={onCesjActualizada} />
+          <CloseIcon fontSize="small" />
+        </IconButton>
       </Box>
 
       {/* Contenido */}
       <Box sx={{ flex: 1, overflowY: 'auto', px: 3, pb: 4 }}>
 
-        {/* Fotos */}
-        <SectionTitle>Fotos</SectionTitle>
-        <ImageGallery propiedadId={propiedad.id} />
+        {/* 1. Fotos */}
+        <Section first>
+          <ImageGallery propiedadId={p.id} />
+        </Section>
 
-        {/* Características */}
-        <SectionTitle>Características</SectionTitle>
-        <Row label="Tipo de propiedad"  value={propiedad.tipo_propiedad} />
-        <Row label="Tipo de operación"  value={propiedad.tipo_operacion} />
-        <Row label="Metros cubiertos"   value={propiedad.metros_cubiertos ? `${propiedad.metros_cubiertos} m²` : null} />
-        <Row label="Metros totales"     value={propiedad.metros_totales   ? `${propiedad.metros_totales} m²`   : null} />
-        <Row label="Ambientes"          value={propiedad.ambientes        ? String(propiedad.ambientes)         : null} />
-        <Row label="Dormitorios"        value={propiedad.dormitorios      ? String(propiedad.dormitorios)       : null} />
-        <Row label="Baños"              value={propiedad.banios           ? String(propiedad.banios)            : null} />
-        <Row label="Cochera"            value={propiedad.cochera ? 'Sí' : null} />
-
-        {/* Descripción */}
-        {propiedad.descripcion && (
-          <>
-            <SectionTitle>Descripción</SectionTitle>
-            <Typography sx={{ fontSize: '0.82rem', color: '#374151', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
-              {propiedad.descripcion}
-            </Typography>
-          </>
-        )}
-
-        {/* Ubicación / Mapa */}
-        <SectionTitle>Ubicación</SectionTitle>
-        <Row label="Provincia"  value={propiedad.provincia} />
-        <Row label="Localidad"  value={propiedad.localidad} />
-        <Row label="Dirección"  value={propiedad.direccion} />
-        {hasMap && (
-          <Box mt={1.5} sx={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid #E5E7EB', height: 200 }}>
-            <Box
-              component="iframe"
-              title="Mapa"
-              src={`https://www.google.com/maps?q=${propiedad.latitud},${propiedad.longitud}&output=embed`}
-              sx={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
-          </Box>
-        )}
-        {!hasMap && (
-          <Box mt={1} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1 }}>
-            <RoomIcon sx={{ fontSize: 16, color: '#D1D5DB' }} />
-            <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF' }}>Sin coordenadas cargadas</Typography>
-          </Box>
-        )}
-
-        {/* Contactos vinculados */}
-        <SectionTitle>Contactos vinculados</SectionTitle>
-        {loadingContactos ? (
-          <Box display="flex" alignItems="center" gap={1}>
-            <CircularProgress size={13} sx={{ color: '#9CA3AF' }} />
-            <Typography sx={{ fontSize: '0.75rem', color: '#9CA3AF' }}>Cargando...</Typography>
-          </Box>
-        ) : contactos.length > 0 ? (
-          <Box sx={{ border: '1px solid #E5E7EB', borderRadius: '8px', overflow: 'hidden' }}>
-            {contactos.map((c, i) => (
-              <Box key={c.id} sx={{
-                display: 'flex', alignItems: 'center', gap: 1.5, px: 1.5, py: 1.25,
-                borderBottom: i < contactos.length - 1 ? '1px solid #F3F4F6' : 'none',
-              }}>
-                <Box sx={{ width: 30, height: 30, borderRadius: '50%', bgcolor: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <PersonIcon sx={{ fontSize: 16, color: '#6B7280' }} />
-                </Box>
-                <Box flex={1} minWidth={0}>
-                  <Typography sx={{ fontSize: '0.82rem', fontWeight: 700, color: '#111827' }}>
-                    {c.apellido}, {c.nombre}
-                  </Typography>
-                  <Typography sx={{ fontSize: '0.7rem', color: '#6B7280', mt: 0.1 }}>
-                    {[c.dni && `DNI: ${c.dni}`, c.telefono, c.email].filter(Boolean).join(' · ')}
-                  </Typography>
-                </Box>
-                {(c.tipos?.length > 0 || c.tipo) && (
-                  <Box display="flex" gap={0.5} flexShrink={0}>
-                    {(c.tipos?.length ? c.tipos : [c.tipo]).map(t => {
-                      const m = tipoContactoMeta(t)
-                      return (
-                        <Box key={t} sx={{ px: 0.75, py: 0.25, borderRadius: '5px', bgcolor: m.bg, border: `1px solid ${m.border}` }}>
-                          <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: m.color }}>{t}</Typography>
-                        </Box>
-                      )
-                    })}
-                  </Box>
-                )}
+        {/* 2. Características de la operación */}
+        <Section title="Características de la operación">
+          <FieldGrid>
+            <Field label="Título" value={p.titulo} full />
+            <Field label="Estado" value={p.estado}>
+              <Box display="flex" alignItems="center" gap={0.75}>
+                <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: (ESTADO_STYLES[p.estado] ?? ESTADO_STYLES.Disponible).color }} />
+                <Typography sx={{ fontSize: '0.85rem', fontWeight: 500, color: TEXT }}>{p.estado}</Typography>
               </Box>
-            ))}
+            </Field>
+            <Field label="Precio" value={precioNum ? `${p.moneda || '$'} ${precioNum}` : null} mono />
+            <Field label="Tipo de propiedad" value={p.tipo_propiedad} />
+            <Field label="Tipo de operación" value={p.tipo_operacion} />
+          </FieldGrid>
+        </Section>
+
+        {/* 3. Características de la propiedad */}
+        <Section title="Características de la propiedad">
+          {p.descripcion ? (
+            <Typography sx={{ fontSize: '0.85rem', color: TEXT, lineHeight: 1.7, whiteSpace: 'pre-wrap', mb: 2.25 }}>
+              {p.descripcion}
+            </Typography>
+          ) : (
+            <Box mb={2.25}><EmptyNote>Sin descripción</EmptyNote></Box>
+          )}
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 2.5, rowGap: 1.5 }}>
+            <IconStat icon={SquareFootIcon}    label="Metros cubiertos" value={fmtNum(p.metros_cubiertos, 'm²')} />
+            <IconStat icon={CropFreeIcon}      label="Metros totales"   value={fmtNum(p.metros_totales, 'm²')} />
+            <IconStat icon={MeetingRoomIcon}   label="Ambientes"        value={fmtNum(p.ambientes)} />
+            <IconStat icon={BedIcon}           label="Dormitorios"      value={fmtNum(p.dormitorios)} />
+            <IconStat icon={BathtubIcon}       label="Baños"            value={fmtNum(p.banios)} />
+            <IconStat icon={DirectionsCarIcon} label="Cochera"          value={p.cochera ? 'Sí' : 'No'} />
           </Box>
-        ) : (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <PersonIcon sx={{ fontSize: 16, color: '#D1D5DB' }} />
-            <Typography sx={{ fontSize: '0.72rem', color: '#9CA3AF' }}>Sin contactos vinculados</Typography>
-          </Box>
+        </Section>
+
+        {/* 4. Ubicación */}
+        <Section title="Ubicación">
+          <FieldGrid>
+            <Field label="Localidad" value={p.localidad} />
+            <Field label="Provincia" value={p.provincia} />
+            <Field label="Dirección" value={p.direccion} full />
+            <Field label="Coordenadas" value={hasMap ? `${p.latitud}, ${p.longitud}` : null} full mono />
+          </FieldGrid>
+          {hasMap ? (
+            <Box mt={2} sx={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid #E5E7EB', height: 200 }}>
+              <Box
+                component="iframe"
+                title="Mapa"
+                src={`https://www.google.com/maps?q=${p.latitud},${p.longitud}&output=embed`}
+                sx={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            </Box>
+          ) : (
+            <Box mt={1.5}><EmptyNote icon={RoomIcon}>Cargá las coordenadas para ver el mapa</EmptyNote></Box>
+          )}
+        </Section>
+
+        {/* 5. Servicios */}
+        <Section title="Servicios">
+          <FieldGrid>
+            <Field label="Nomenclatura catastral" value={p.nomenclatura_catastral} full mono />
+            <Field label="Agua"             value={p.servicio_agua} mono />
+            <Field label="Gas"              value={p.servicio_gas} mono />
+            <Field label="Energía"          value={p.servicio_energia} mono />
+            <Field label="Cuenta municipal" value={p.servicio_municipalidad} mono />
+          </FieldGrid>
+        </Section>
+
+        {/* 6. Contactos vinculados */}
+        <Section title="Contactos vinculados">
+          {loadingContactos ? (
+            <Box display="flex" alignItems="center" gap={1}>
+              <CircularProgress size={13} sx={{ color: FAINT }} />
+              <Typography sx={{ fontSize: '0.78rem', color: FAINT }}>Cargando contactos...</Typography>
+            </Box>
+          ) : contactos.length > 0 ? (
+            <Box sx={{ border: '1px solid #E5E7EB', borderRadius: '10px', overflow: 'hidden', bgcolor: 'white' }}>
+              {contactos.map((c, i) => (
+                <Box key={c.id} sx={{
+                  display: 'flex', alignItems: 'center', gap: 1.5, px: 1.5, py: 1.25,
+                  borderBottom: i < contactos.length - 1 ? '1px solid #F3F4F6' : 'none',
+                }}>
+                  <Box sx={{ width: 30, height: 30, borderRadius: '50%', bgcolor: '#F3F4F6', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <PersonIcon sx={{ fontSize: 16, color: MUTED }} />
+                  </Box>
+                  <Box flex={1} minWidth={0}>
+                    <Typography sx={{ fontSize: '0.84rem', fontWeight: 600, color: TEXT }}>
+                      {c.apellido}, {c.nombre}
+                    </Typography>
+                    <Typography sx={{ fontSize: '0.76rem', color: MUTED, mt: 0.1 }}>
+                      {[c.dni && `DNI ${c.dni}`, c.telefono, c.email].filter(Boolean).join(', ')}
+                    </Typography>
+                  </Box>
+                  {(c.tipos?.length > 0 || c.tipo) && (
+                    <Box display="flex" gap={0.5} flexShrink={0} flexWrap="wrap" justifyContent="flex-end">
+                      {(c.tipos?.length ? c.tipos : [c.tipo]).map(t => {
+                        const m = tipoContactoMeta(t)
+                        return (
+                          <Box key={t} sx={{ px: 0.75, py: 0.25, borderRadius: '5px', bgcolor: m.bg, border: `1px solid ${m.border}` }}>
+                            <Typography sx={{ fontSize: '0.68rem', fontWeight: 700, color: m.color }}>{t}</Typography>
+                          </Box>
+                        )
+                      })}
+                    </Box>
+                  )}
+                </Box>
+              ))}
+            </Box>
+          ) : (
+            <EmptyNote icon={PersonIcon}>Sin contactos vinculados</EmptyNote>
+          )}
+        </Section>
+
+        {/* 7. Comprador (solo si está vendida) */}
+        {p.estado === 'Vendida' && (
+          <Section title="Comprador">
+            <FieldGrid>
+              <Field label="Nombre"         value={p.comprador_nombre} full />
+              <Field label="DNI"            value={p.comprador_dni} mono />
+              <Field label="Teléfono"       value={p.comprador_telefono} mono />
+              <Field label="Fecha de venta" value={fmtDate(p.fecha_venta)} mono />
+              <Field label="Precio final"   value={fmt(p.precio_final_venta, p.moneda)} mono />
+            </FieldGrid>
+          </Section>
         )}
 
-        {/* Documentación respaldatoria */}
-        <DocumentacionRespaldatoriaSection
-          clienteId={clienteId}
-          entidadTipo="propiedad"
-          entidadId={propiedad.id}
-          inmediato
-        />
+        {/* 8. Integraciones externas */}
+        <Section title="Integraciones externas">
+          <CompraSanJuanPanel propiedad={p} onActualizada={onCesjActualizada} />
+        </Section>
 
-        {/* Datos catastrales y servicios */}
-        {(propiedad.nomenclatura_catastral || propiedad.servicio_agua || propiedad.servicio_gas
-          || propiedad.servicio_energia || propiedad.servicio_municipalidad) && (
-          <>
-            <SectionTitle>Datos catastrales y servicios</SectionTitle>
-            <Row label="Nomenclatura catastral" value={propiedad.nomenclatura_catastral} mono />
-            <Row label="Agua"                   value={propiedad.servicio_agua} mono />
-            <Row label="Gas"                    value={propiedad.servicio_gas} mono />
-            <Row label="Energía"                value={propiedad.servicio_energia} mono />
-            <Row label="Cuenta municipal"       value={propiedad.servicio_municipalidad} mono />
-          </>
-        )}
-
-        {/* Observaciones internas */}
-        {propiedad.observaciones_internas && (
-          <>
-            <SectionTitle>Observaciones internas</SectionTitle>
+        {/* 9. Observaciones internas */}
+        <Section title="Observaciones internas">
+          {p.observaciones_internas ? (
             <Box sx={{ bgcolor: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '8px', p: 1.5 }}>
               <Typography sx={{ fontSize: '0.82rem', color: '#92400E', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
-                {propiedad.observaciones_internas}
+                {p.observaciones_internas}
               </Typography>
             </Box>
-          </>
-        )}
+          ) : (
+            <EmptyNote>Sin observaciones</EmptyNote>
+          )}
+        </Section>
 
-        {/* Datos de venta */}
-        {propiedad.estado === 'Vendida' && (
-          <>
-            <SectionTitle>Datos de la venta</SectionTitle>
-            <Row label="Comprador"        value={propiedad.comprador_nombre} />
-            <Row label="DNI comprador"    value={propiedad.comprador_dni} />
-            <Row label="Teléfono"         value={propiedad.comprador_telefono} />
-            <Row label="Fecha de venta"   value={fmtDate(propiedad.fecha_venta)} />
-            <Row label="Precio final"     value={fmt(propiedad.precio_final_venta, propiedad.moneda)} mono />
-          </>
-        )}
-
-        {/* Registro */}
-        <SectionTitle>Registro</SectionTitle>
-        <Row label="Fecha de alta"     value={fmtDate(propiedad.created_at?.split('T')[0])} />
-        <Row label="Última actualiz."  value={fmtDate(propiedad.updated_at?.split('T')[0])} />
+        {/* 10. Registro */}
+        <Section title="Registro">
+          <FieldGrid>
+            <Field label="Fecha de alta"        value={fmtDate(p.created_at)} mono />
+            <Field label="Última actualización" value={fmtDate(p.updated_at)} mono />
+          </FieldGrid>
+        </Section>
       </Box>
 
-      {/* Footer */}
-      <Box sx={{ px: 3, py: 2, borderTop: '1px solid #E5E7EB', display: 'flex', gap: 1.5, flexShrink: 0, flexWrap: 'wrap' }}>
+      {/* Footer: acciones en botones redondos con tooltip */}
+      <Box sx={{ px: 3, py: 1.75, borderTop: '1px solid #E5E7EB', bgcolor: 'white', display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
         {!isBaja && !isMobile && (
-          <Button
-            variant="contained"
-            startIcon={<EditIcon sx={{ fontSize: 15 }} />}
-            onClick={onEdit}
-            sx={{
-              bgcolor: ACCENT, borderRadius: '8px', textTransform: 'none',
-              fontWeight: 600, fontSize: '0.82rem', boxShadow: 'none',
-              '&:hover': { bgcolor: '#047857', boxShadow: 'none' },
-            }}
-          >
-            Editar
-          </Button>
+          <AccionRedonda label="Editar" onClick={onEdit} primaria>
+            <EditIcon sx={{ fontSize: 18 }} />
+          </AccionRedonda>
         )}
-        <Tooltip title="Copiar enlace público">
-          <Button
-            variant="outlined"
-            fullWidth={isMobile}
-            startIcon={<LinkIcon sx={{ fontSize: 15 }} />}
-            onClick={copyPublicLink}
-            sx={{
-              borderRadius: '8px', textTransform: 'none', fontWeight: 600,
-              fontSize: '0.82rem', borderColor: '#E5E7EB', color: '#6B7280',
-              '&:hover': { borderColor: '#D1D5DB', bgcolor: '#F9FAFB' },
-            }}
-          >
-            {copied ? 'Copiado' : 'Compartir'}
-          </Button>
-        </Tooltip>
+        <AccionRedonda label={copied ? 'Enlace copiado' : 'Copiar enlace público'} onClick={copyPublicLink}>
+          <LinkIcon sx={{ fontSize: 18 }} />
+        </AccionRedonda>
+        {!isBaja && (
+          <AccionRedonda label="Imagen para redes" onClick={() => setRedesOpen(true)}>
+            <InstagramIcon sx={{ fontSize: 18 }} />
+          </AccionRedonda>
+        )}
+        <Box flex={1} />
         {isAdmin && !isBaja && !isMobile && (
-          <Button
-            variant="outlined"
-            startIcon={<BlockIcon sx={{ fontSize: 15 }} />}
-            onClick={onBaja}
-            sx={{
-              borderRadius: '8px', textTransform: 'none', fontWeight: 600,
-              fontSize: '0.82rem', borderColor: '#FECACA', color: '#EF4444',
-              '&:hover': { borderColor: '#EF4444', bgcolor: '#FEF2F2' },
-            }}
-          >
-            Dar de baja
-          </Button>
+          <AccionRedonda label="Dar de baja" onClick={onBaja} peligro>
+            <BlockIcon sx={{ fontSize: 18 }} />
+          </AccionRedonda>
         )}
         {isAdmin && isBaja && (
-          <Button
-            variant="outlined"
-            startIcon={<CheckCircleOutlineIcon sx={{ fontSize: 15 }} />}
-            onClick={onReactivar}
-            sx={{
-              borderRadius: '8px', textTransform: 'none', fontWeight: 600,
-              fontSize: '0.82rem', borderColor: '#A7F3D0', color: '#065F46',
-              '&:hover': { borderColor: '#065F46', bgcolor: '#ECFDF5' },
-            }}
-          >
-            Reactivar
-          </Button>
-        )}
-        {!isMobile && (
-          <Button
-            variant="outlined"
-            onClick={onClose}
-            sx={{
-              borderRadius: '8px', textTransform: 'none', fontWeight: 500,
-              fontSize: '0.82rem', borderColor: '#E5E7EB', color: '#6B7280',
-              '&:hover': { borderColor: '#D1D5DB', bgcolor: '#F9FAFB' },
-              ml: 'auto',
-            }}
-          >
-            Cerrar
-          </Button>
+          <AccionRedonda label="Reactivar" onClick={onReactivar}>
+            <CheckCircleOutlineIcon sx={{ fontSize: 18 }} />
+          </AccionRedonda>
         )}
       </Box>
+
+      <ImagenRedesDialog open={redesOpen} onClose={() => setRedesOpen(false)} propiedad={p} clienteId={clienteId} />
 
       <Snackbar
         open={copied}

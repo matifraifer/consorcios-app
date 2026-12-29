@@ -1,18 +1,29 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
-  Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Typography,
+  Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+  IconButton, Tooltip, Typography,
 } from '@mui/material'
 import StorefrontIcon from '@mui/icons-material/Storefront'
+import RefreshIcon from '@mui/icons-material/Refresh'
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
+import PauseIcon from '@mui/icons-material/Pause'
+import PlayArrowIcon from '@mui/icons-material/PlayArrow'
+import CloseIcon from '@mui/icons-material/Close'
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import { accionCesj, getCesjConexion } from '../services/compraSanJuan'
 
 const ACCENT = '#065F46'
 const ACCENT_LIGHT = '#ECFDF5'
+const TEXT = '#1F2937'
+const FAINT = '#64748B'
 
 const ESTADOS = {
-  borrador:   { label: 'Publicación incompleta', bg: '#FFFBEB', color: '#92400E', border: '#FDE68A' },
-  activo:     { label: 'Publicada',              bg: ACCENT_LIGHT, color: ACCENT,  border: '#A7F3D0' },
-  suspendido: { label: 'Pausada',                bg: '#F3F4F6', color: '#374151', border: '#E5E7EB' },
-  eliminado:  { label: 'Dada de baja',           bg: '#FEF2F2', color: '#991B1B', border: '#FECACA' },
+  borrador:   { label: 'Publicación incompleta', color: '#B45309' },
+  activo:     { label: 'Publicada',              color: ACCENT },
+  suspendido: { label: 'Pausada',                color: '#64748B' },
+  eliminado:  { label: 'Dada de baja',           color: '#B91C1C' },
 }
 
 const MENSAJES_OK = {
@@ -24,23 +35,31 @@ const MENSAJES_OK = {
   baja:       'Aviso dado de baja en Compra en San Juan.',
 }
 
-const btnSx = {
-  textTransform: 'none', fontWeight: 600, fontSize: '0.78rem', borderRadius: '8px',
-  borderColor: '#E5E7EB', color: '#374151',
-  '&:hover': { borderColor: ACCENT, color: ACCENT, bgcolor: ACCENT_LIGHT },
-}
-
 function fmtFecha(iso) {
   if (!iso) return null
   return new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-// Estado y acciones del aviso de una propiedad en Compra en San Juan.
-// No se muestra si el cliente no conectó la integración.
+const primarySx = {
+  textTransform: 'none', fontWeight: 600, fontSize: '0.76rem', borderRadius: '8px',
+  bgcolor: ACCENT, boxShadow: 'none', px: 1.5, whiteSpace: 'nowrap',
+  '&:hover': { bgcolor: '#047857', boxShadow: 'none' },
+}
+
+const outlinedSx = {
+  textTransform: 'none', fontWeight: 600, fontSize: '0.76rem', borderRadius: '8px',
+  borderColor: '#E5E7EB', color: ACCENT, px: 1.5, whiteSpace: 'nowrap',
+  '&:hover': { borderColor: ACCENT, bgcolor: ACCENT_LIGHT },
+}
+
+// Estado y acciones del aviso de una propiedad en Compra en San Juan, como fila de una lista de portales.
+// Los mensajes (resultado de la última acción o último error) se muestran dentro de la fila.
+// Si el cliente no conectó la integración, ofrece ir a Configuración.
 export default function CompraSanJuanPanel({ propiedad, onActualizada }) {
-  const [conectado, setConectado] = useState(false)
+  const navigate = useNavigate()
+  const [conectado, setConectado] = useState(null) // null = cargando
   const [cesj, setCesj] = useState(null)
-  const [enCurso, setEnCurso] = useState(null) // acción en curso
+  const [enCurso, setEnCurso] = useState(null)
   const [resultado, setResultado] = useState(null) // { severity, text }
   const [confirmarBaja, setConfirmarBaja] = useState(false)
 
@@ -58,7 +77,7 @@ export default function CompraSanJuanPanel({ propiedad, onActualizada }) {
     setResultado(null)
   }, [propiedad?.id])
 
-  if (!conectado || !propiedad || !cesj) return null
+  if (!propiedad || !cesj || conectado === null) return null
 
   async function ejecutar(action) {
     setConfirmarBaja(false)
@@ -85,85 +104,146 @@ export default function CompraSanJuanPanel({ propiedad, onActualizada }) {
   const bloqueado = !!enCurso
   const noPublicable = ['Baja', 'Vendida'].includes(propiedad.estado)
 
-  const Accion = ({ action, children, primary, danger }) => (
-    <Button
-      size="small"
-      variant={primary ? 'contained' : 'outlined'}
-      disableElevation
-      disabled={bloqueado || (action === 'publicar' && noPublicable)}
-      onClick={() => (action === 'baja' ? setConfirmarBaja(true) : ejecutar(action))}
-      startIcon={enCurso === action ? <CircularProgress size={12} sx={{ color: primary ? 'white' : ACCENT }} /> : null}
-      sx={primary
-        ? { ...btnSx, color: 'white', bgcolor: ACCENT, borderColor: ACCENT, '&:hover': { bgcolor: '#047857' } }
-        : danger
-          ? { ...btnSx, '&:hover': { borderColor: '#DC2626', color: '#DC2626', bgcolor: '#FEF2F2' } }
-          : btnSx}
-    >
-      {children}
-    </Button>
-  )
+  // Publicar es un botón con texto; con el aviso publicado o pausado, las acciones son íconos redondos
+  let principal = null
+  let iconos = []
+  if (!estado || estado === 'eliminado') {
+    principal = {
+      action: 'publicar',
+      label: estado === 'eliminado' ? 'Publicar de nuevo' : 'Publicar',
+      disabled: noPublicable,
+    }
+  } else if (estado === 'borrador') {
+    principal = { action: 'publicar', label: 'Terminar publicación' }
+  } else if (estado === 'activo') {
+    iconos = [
+      { action: 'subir',      label: 'Actualizar',       Icon: RefreshIcon },
+      { action: 'actualizar', label: 'Actualizar datos', Icon: ArrowUpwardIcon },
+      { action: 'pausar',     label: 'Pausar',           Icon: PauseIcon },
+      { action: 'baja',       label: 'Dar de baja',      Icon: CloseIcon, danger: true },
+    ]
+  } else if (estado === 'suspendido') {
+    iconos = [
+      { action: 'reactivar', label: 'Reactivar',   Icon: PlayArrowIcon },
+      { action: 'baja',      label: 'Dar de baja', Icon: CloseIcon, danger: true },
+    ]
+  }
+
+  const estadoVisible = !conectado
+    ? { label: 'Sin conectar', color: FAINT }
+    : meta ?? { label: 'Sin publicar', color: FAINT }
+
+  const detalle = conectado && meta
+    ? `Aviso N° ${cesj.cesj_id}${cesj.cesj_sincronizado_at ? `, sincronizado el ${fmtFecha(cesj.cesj_sincronizado_at)}` : ''}`
+    : !conectado
+      ? 'Conectá tu cuenta del portal para publicar desde acá.'
+      : noPublicable
+        ? `Una propiedad en estado ${propiedad.estado} no se puede publicar.`
+        : null
+
+  // Mensaje dentro de la fila: el resultado de la última acción o el último error guardado
+  const mensaje = resultado ?? (cesj.cesj_error ? { severity: 'error', text: cesj.cesj_error } : null)
+  const MENSAJE_COLOR = { success: ACCENT, warning: '#B45309', error: '#B91C1C' }
+  const MensajeIcon = mensaje?.severity === 'success' ? CheckCircleOutlineIcon : ErrorOutlineIcon
 
   return (
-    <Box sx={{ border: '1px solid #E5E7EB', borderRadius: '10px', p: 2, mt: 1.25 }}>
-      <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
-        <StorefrontIcon sx={{ fontSize: 17, color: ACCENT }} />
-        <Typography sx={{ fontSize: '0.82rem', fontWeight: 700, color: '#111827' }}>Compra en San Juan</Typography>
-        {meta && (
-          <Box sx={{ px: 1, py: 0.2, bgcolor: meta.bg, border: `1px solid ${meta.border}`, borderRadius: '20px' }}>
-            <Typography sx={{ fontSize: '0.62rem', fontWeight: 700, color: meta.color }}>{meta.label}</Typography>
+    <Box>
+      <Box sx={{ border: '1px solid #E5E7EB', borderRadius: '10px', bgcolor: 'white', overflow: 'hidden' }}>
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, px: 1.5, py: 1.5 }}>
+          <Box sx={{
+            width: 34, height: 34, borderRadius: '9px', bgcolor: ACCENT_LIGHT, flexShrink: 0,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            <StorefrontIcon sx={{ fontSize: 18, color: ACCENT }} />
+          </Box>
+
+          <Box flex={1} minWidth={0}>
+            <Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: TEXT, lineHeight: 1.3 }}>
+              Compra en San Juan
+            </Typography>
+            <Box display="flex" alignItems="center" gap={0.75} mt={0.4}>
+              <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: estadoVisible.color, flexShrink: 0 }} />
+              <Typography sx={{ fontSize: '0.8rem', fontWeight: 500, color: estadoVisible.color === FAINT ? TEXT : estadoVisible.color }}>
+                {estadoVisible.label}
+              </Typography>
+            </Box>
+            {detalle && (
+              <Typography sx={{ fontSize: '0.78rem', color: FAINT, mt: 0.25, fontVariantNumeric: 'tabular-nums' }}>
+                {detalle}
+              </Typography>
+            )}
+          </Box>
+
+          <Box display="flex" alignItems="center" gap={0.5} flexShrink={0}>
+            {!conectado ? (
+              <Button size="small" variant="outlined" onClick={() => navigate('/configuracion')} sx={outlinedSx}>
+                Conectar
+              </Button>
+            ) : (
+              <>
+                {principal && (
+                  <Button
+                    size="small"
+                    variant="contained"
+                    disabled={bloqueado || principal.disabled}
+                    onClick={() => ejecutar(principal.action)}
+                    startIcon={enCurso === principal.action ? <CircularProgress size={12} sx={{ color: 'white' }} /> : null}
+                    sx={primarySx}
+                  >
+                    {principal.label}
+                  </Button>
+                )}
+                {iconos.map(({ action, label, Icon, danger }) => (
+                  <Tooltip key={action} title={label} arrow>
+                    <span>
+                      <IconButton
+                        aria-label={label}
+                        disabled={bloqueado}
+                        onClick={() => (action === 'baja' ? setConfirmarBaja(true) : ejecutar(action))}
+                        sx={{
+                          width: 32, height: 32, borderRadius: '50%',
+                          border: '1px solid #E5E7EB', bgcolor: 'white', color: danger ? '#DC2626' : ACCENT,
+                          '&:hover': danger
+                            ? { bgcolor: '#FEF2F2', borderColor: '#FECACA' }
+                            : { bgcolor: ACCENT_LIGHT, borderColor: '#A7F3D0' },
+                          '&.Mui-disabled': { color: '#CBD5E1', borderColor: '#F1F5F9' },
+                          '&:focus-visible': { boxShadow: `0 0 0 2px ${danger ? '#DC2626' : ACCENT}` },
+                        }}
+                      >
+                        {enCurso === action
+                          ? <CircularProgress size={14} sx={{ color: ACCENT }} />
+                          : <Icon sx={{ fontSize: 17 }} />}
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                ))}
+              </>
+            )}
+          </Box>
+        </Box>
+
+        {mensaje && (
+          <Box
+            role={mensaje.severity === 'error' ? 'alert' : 'status'}
+            sx={{
+              display: 'flex', alignItems: 'flex-start', gap: 1,
+              borderTop: '1px solid #F1F5F9', px: 1.5, py: 1.1, pl: '62px',
+            }}
+          >
+            <MensajeIcon sx={{ fontSize: 16, color: MENSAJE_COLOR[mensaje.severity], mt: '1px', flexShrink: 0 }} />
+            <Typography sx={{ fontSize: '0.78rem', color: MENSAJE_COLOR[mensaje.severity], flex: 1, lineHeight: 1.45 }}>
+              {mensaje.text}
+            </Typography>
+            <Button
+              size="small"
+              onClick={() => { setResultado(null); setCesj(c => ({ ...c, cesj_error: null })) }}
+              sx={{ textTransform: 'none', fontSize: '0.76rem', fontWeight: 500, color: FAINT, minWidth: 0, px: 0.75, py: 0, flexShrink: 0 }}
+            >
+              Descartar
+            </Button>
           </Box>
         )}
       </Box>
-      {estado && (
-        <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF', mt: 0.5 }}>
-          Aviso N° {cesj.cesj_id}{cesj.cesj_sincronizado_at ? ` · última sincronización ${fmtFecha(cesj.cesj_sincronizado_at)}` : ''}
-        </Typography>
-      )}
-
-      {(resultado || cesj.cesj_error) && (
-        <Alert
-          severity={resultado?.severity ?? 'error'}
-          onClose={() => setResultado(null)}
-          sx={{ mt: 1.25, borderRadius: '8px', fontSize: '0.76rem', py: 0 }}
-        >
-          {resultado?.text ?? cesj.cesj_error}
-        </Alert>
-      )}
-
-      <Box display="flex" gap={1} flexWrap="wrap" mt={1.5}>
-        {(!estado || estado === 'eliminado') && (
-          <Accion action="publicar" primary>
-            {estado === 'eliminado' ? 'Publicar de nuevo' : 'Publicar en Compra en San Juan'}
-          </Accion>
-        )}
-        {estado === 'borrador' && <Accion action="publicar" primary>Terminar publicación</Accion>}
-        {estado === 'activo' && (
-          <>
-            <Accion action="actualizar">Actualizar datos y fotos</Accion>
-            <Accion action="subir">Subir en listados</Accion>
-            <Accion action="pausar">Pausar</Accion>
-            <Accion action="baja" danger>Dar de baja</Accion>
-          </>
-        )}
-        {estado === 'suspendido' && (
-          <>
-            <Accion action="reactivar" primary>Reactivar</Accion>
-            <Accion action="baja" danger>Dar de baja</Accion>
-          </>
-        )}
-      </Box>
-
-      {(!estado || estado === 'eliminado') && noPublicable && (
-        <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF', mt: 1 }}>
-          Una propiedad en estado {propiedad.estado} no se puede publicar.
-        </Typography>
-      )}
-      {estado === 'activo' && (
-        <Typography sx={{ fontSize: '0.7rem', color: '#9CA3AF', mt: 1 }}>
-          Después de editar la propiedad, usá "Actualizar datos y fotos". El tipo, la operación y la localidad no se pueden cambiar en un aviso ya publicado.
-        </Typography>
-      )}
-
       <Dialog open={confirmarBaja} onClose={() => setConfirmarBaja(false)} maxWidth="xs" fullWidth
         slotProps={{ paper: { sx: { borderRadius: '12px' } } }}>
         <DialogTitle sx={{ fontSize: '1rem', fontWeight: 700 }}>Dar de baja el aviso</DialogTitle>
